@@ -186,7 +186,8 @@
                                       </td>
                              </tr>
                              <tr class="slim-hide">
-                                    <td></td><td></td>
+                                    <td>Job cards from full sales orders</td>
+                                    <td><asp:CheckBox ID="chkJCFullOrder" runat="server" ToolTip="Off: a job card is raised from a sales order with ONE line, a Service item (the job). On: a job card can also be raised from an order with many lines. At Create Job Card you pick which Service line is the job card header; every other line comes onto the job card." /></td>
                                         <td>Job cards: Cost of Sales account for internal materials</td>
                                       <td>
                                           <asp:DropDownList ID="DDJobCos" runat="server" Width="220px"
@@ -301,6 +302,13 @@
                                     <td class="cfg-lbl">Use Pack Sizes</td>
                                     <td><asp:CheckBox ID="chkUsePacks" runat="server"/>
                                         <div class="cfg-help">Sell in multiple pack sizes &mdash; enter a pack code on picking slips and the correct quantity populates.</div>
+                                    </td>
+                                </tr>
+                                <tr><td colspan="2" class="cfg-sec" style="padding-top:1rem">Barcodes</td></tr>
+                                <tr>
+                                    <td class="cfg-lbl">Use Barcodes</td>
+                                    <td><asp:CheckBox ID="chkUseBarcodes" runat="server"/>
+                                        <div class="cfg-help">Show the barcode column on job cards and on printed job cards, picking slips and transfer slips.</div>
                                     </td>
                                 </tr>
                                 <tr><td colspan="2" class="cfg-sec" style="padding-top:1rem">Bin / Location Naming</td></tr>

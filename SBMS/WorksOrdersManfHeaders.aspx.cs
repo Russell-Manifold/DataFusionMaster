@@ -313,7 +313,7 @@ namespace SBMS
         {
             if (CurrentUser != null)
             {
-                Response.Redirect("~/JobTracking.aspx?user=" + CurrentUser.UserGuiD, false);
+                Response.Redirect("~/JobCards.aspx?user=" + CurrentUser.UserGuiD, false);
             }
             else
             {

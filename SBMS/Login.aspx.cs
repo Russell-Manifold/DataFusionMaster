@@ -240,7 +240,7 @@ namespace SBMS
                     // user can still get into the companies that are current.
                     var companies = _db.CompanyMasters.Where(c => c.SBCACoID.HasValue && companyIds.Contains(c.SBCACoID.Value))
                                        .Select(c => new { c.SBCACoID, c.CompanyName, c.UseEndDate }).ToList()
-                                       .Select(c => new { c.SBCACoID, CompanyName = c.UseEndDate != null && c.UseEndDate < DateTime.Now ? c.CompanyName + " (expired)" : c.CompanyName })
+                                       .Select(c => new { c.SBCACoID, CompanyName = c.UseEndDate != null && c.UseEndDate.Value.AddDays(UserDetails.GraceDays) < DateTime.Now ?c.CompanyName + " (expired)" : c.CompanyName })
                                        .ToList();
                     DDCompanyList.DataSource = companies;
                     DDCompanyList.DataTextField = "CompanyName";
@@ -478,7 +478,7 @@ namespace SBMS
                     userDetails.InvoiceWhenSOComplete = GenLogIn.InvoiceWhenSOComplete;
                     userDetails.UseAutoManf = GenLogIn.UseAutoManf;
                     userDetails.UsePacks = GenLogIn.UsePacks;
-                    userDetails.ExpiryDate = GenLogIn.UseEndDate != null ? (DateTime)GenLogIn.UseEndDate : DateTime.MaxValue;
+                    userDetails.ExpiryDate = GenLogIn.UseEndDate != null ? ((DateTime)GenLogIn.UseEndDate).AddDays(UserDetails.GraceDays) : DateTime.MaxValue;
                     userDetails.ShowManfCosts = GenLogIn.ShowManfCosts;
                     userDetails.SageWeightField = GenLogIn.SageWeightField ?? "";
                     if (GenLogIn.UseLotTracking == true)
@@ -915,6 +915,23 @@ namespace SBMS
                 // minutes and Cloudflare could time the request out. They now run in the background
                 // (app-driven, no server settings) and the user is told to log back in later.
                 // If the app restarts mid-load, the dashboard's 60-second item sync still pulls the items.
+
+                // Create the company's sync record now. Login treats "no LastCallLog" as first use, and
+                // the background load only creates it after the item pull - so logging in meanwhile
+                // offered this setup again. Dates stay empty so the first pulls run exactly as before.
+                if (!_db.LastCallLogs.Any(x => x.CompanyID == userDets.CoID))
+                {
+                    _db.LastCallLogs.Add(new LastCallLog { CompanyID = userDets.CoID });
+                    try
+                    {
+                        _db.SaveChanges();
+                    }
+                    catch (Exception ex)
+                    {
+                        new ApiUrlCall().LogErrorToFile($"CoID:{userDets.CoID} first-use setup - sync record save failed: {ex.Message}");
+                    }
+                }
+
                 UserDetails dets = userDets;
                 System.Web.Hosting.HostingEnvironment.QueueBackgroundWorkItem(ct => FirstUseSageLoad(dets));
 
@@ -1157,7 +1174,7 @@ namespace SBMS
             using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
             {
                 var endDate = _db.CompanyMasters.Where(c => c.SBCACoID == pickedCo).Select(c => c.UseEndDate).FirstOrDefault();
-                if (endDate != null && endDate < DateTime.Now)
+                if (endDate != null && endDate.Value.AddDays(UserDetails.GraceDays) < DateTime.Now)
                 {
                     lblMCErr.Text = "The subscription for this company has expired. Please choose another company, or contact support to renew.";
                     ModalSelectCompany.Show();   // password stays in Session for the next pick

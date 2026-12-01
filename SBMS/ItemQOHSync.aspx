@@ -47,7 +47,7 @@
                                     </tr>
                                  </table>      
                               </asp:Panel>
-                               <asp:GridView ID="GridItems" runat="server" AutoGenerateColumns="false" CssClass="gridview" AllowSorting="true" OnSorting="GridItems_Sorting" OnRowDataBound="GridItems_RowDataBound">
+                               <asp:GridView ID="GridItems" runat="server" DataKeyNames="ID" AutoGenerateColumns="false" CssClass="gridview" AllowSorting="true" OnSorting="GridItems_Sorting" OnRowDataBound="GridItems_RowDataBound">
                                     <HeaderStyle CssClass="gridViewHeader" />
                                     <FooterStyle CssClass="gridViewHeader" />
                                     <RowStyle CssClass="gridViewRow" />

@@ -86,13 +86,15 @@ namespace SBMS
         {
             string fromOrder = (DH.DocumentNumber ?? "").Replace("SO", "");
             if (slipCount > 1 && seq > 0) fromOrder = fromOrder + "-" + seq;
-            if (slipId == null || s.PODNextNumber <= 0) return fromOrder;
+            if (slipId == null) return fromOrder;
 
             try
             {
+                // A number already on the slip (given on print, or a courier waybill typed in) always wins.
                 string existing = _db.Database.SqlQuery<string>(
                     "SELECT PODNumber FROM dbo.PickingSlipMaster WHERE PSID = @p0", slipId.Value).FirstOrDefault();
                 if (!string.IsNullOrEmpty(existing)) return existing;
+                if (s.PODNextNumber <= 0) return fromOrder;
 
                 // Take the next number and move the counter on in ONE statement, so two people
                 // printing at the same moment cannot be handed the same number.
@@ -289,12 +291,13 @@ namespace SBMS
                     // card are internal and left off; the first printed line shows the Job Card Summary.
                     JobCardHide.JobInfo dnJob = JobCardHide.ForOrder(_db, coId, docId);
                     bool dnHide = dnJob != null && !dnJob.PrintAllLines && ownLines.Any(x => x.SBCALineID != 0);
+                    long? dnHdr = dnHide ? JobCardHide.HeaderLineId(_db, coId, dnJob.JCID) : null;   // full-order job card's header line
                     bool dnFirstPrinted = true;
                     foreach (var ol in ownLines)
                     {
                         if (dnHide && ol.SBCALineID == 0) continue;
                         string olDescription = ol.ItemDescription ?? ol.ItemCode ?? "";
-                        if (dnHide && dnFirstPrinted && !string.IsNullOrWhiteSpace(dnJob.JCSummary)) olDescription = dnJob.JCSummary.Trim();
+                        if (dnHide && (dnHdr != null ? ol.SBCALineID == dnHdr : dnFirstPrinted) && !string.IsNullOrWhiteSpace(dnJob.JCSummary)) olDescription = dnJob.JCSummary.Trim();
                         dnFirstPrinted = false;
                         decimal olOrdered = ol.Quantity ?? 0;
                         // Same rule as the standard note: the picked qty when there is one, otherwise the

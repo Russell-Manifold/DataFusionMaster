@@ -104,9 +104,9 @@
                         <li class="nav-item"><asp:LinkButton ID="ibtnStckCtl" runat="server" CssClass="buttonM" ToolTip="Inter Store Transfers, Stock adjustments, Stock Takes, Reporting" >Stock Control</asp:LinkButton></li>
                         <li class="nav-item">______________</li>
 	       
+                        <li class="nav-item"><asp:LinkButton ID="ibtnJobTrack" runat="server" CssClass="buttonM" OnClick="ibtnJobTrack_Click" ToolTip="List of job cards with their sales order, customer and process."> Job Cards</asp:LinkButton></li>
                         <li class="nav-item"><asp:LinkButton ID="ibtnFCasts" runat="server" CssClass="buttonM" ToolTip="Ensure greater stock accuracy with sales forecasting"> Sales Forecasts</asp:LinkButton></li>
                         <asp:LinkButton ID="ibtnmrp" runat="server" CssClass="buttonM" ToolTip="What will run short, week by week, for finished goods and raw materials" Visible="false"></asp:LinkButton>
-                        <li><asp:LinkButton ID="ibtnJobTrack" runat="server" CssClass="buttonM"  ToolTip="Track all Job cards, simply drag and drop their change in status"> Job Card Tracking</asp:LinkButton></li>
                         <li class="nav-item">______________</li>
                         <li class="nav-item"><asp:LinkButton ID="ibtmWorksOrders" runat="server" CssClass="buttonM" ToolTip="Create and view works orders for manufacturing or production" > Works Orders</asp:LinkButton></li>		
                         <li class="nav-item"><asp:LinkButton ID="ibtmWOrdMgment" runat="server" CssClass="buttonM" ToolTip="Allocate raw materials to works orders and update stock levels on order completion." > Works Order Fulfilllment</asp:LinkButton></li>		

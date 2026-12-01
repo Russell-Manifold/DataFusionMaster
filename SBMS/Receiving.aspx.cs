@@ -2908,11 +2908,12 @@ namespace SBMS
         // RBpoStatus is a full PostBackTrigger, so Response.Redirect works here.
         protected void RBpoStatus_SelectedIndexChanged(object sender, EventArgs e)
         {
-            long docid = Convert.ToInt64(lblDocID.Text);
             using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
             {
-                var Head = _db.DocHeaders.Where(x => x.DocID == docid).FirstOrDefault();
+                // By the GUID in the address (as Page_Load), not lblDocID: the label was blank on live posts (FormatException).
+                var Head = _db.DocHeaders.Where(x => x.DocGUID == docguid).FirstOrDefault();
                 if (Head == null || Head.Complete != true) return;   // not complete -> normal selection change
+                long docid = Head.DocID;
                 if (!HasOutstandingReceiving(_db, docid)) return;     // nothing outstanding -> nothing to re-open
 
                 Head.Complete = false;

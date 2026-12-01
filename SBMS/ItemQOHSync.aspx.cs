@@ -250,7 +250,10 @@ namespace SBMS
                         {
                             string itmCode = HttpUtility.HtmlDecode(gvr.Cells[0].Text);
                             string StorCode = DDStoreTo.SelectedValue.ToString();
-                            var itm = _db.ItemsMasters.Where(x => x.CompanyID == CurrentUser.CoID && x.Code == itmCode).FirstOrDefault();
+                            // By the row's item ID, not code: an item re-created in Sage keeps its old (inactive) row under the
+                            // same code, and the opening balance was landing on that old row instead of the one shown (Rimex, Nov 2026).
+                            long rowItemId = Convert.ToInt64(GridItems.DataKeys[gvr.RowIndex].Value);
+                            var itm = _db.ItemsMasters.FirstOrDefault(x => x.CompanyID == CurrentUser.CoID && x.ID == rowItemId);
                             decimal qoh = SBCAQty;
                             itm.TotQOH_MDF = qoh;
 

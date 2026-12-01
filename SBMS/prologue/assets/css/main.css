@@ -3042,7 +3042,7 @@ input[type="checkbox"] {
 	font-size: 1.2em;
 	font-weight: 600;
 	text-align: left;
-	float: left;
+	/* no float: a floated <tr> drops into the first column and stretches it to the page numbers' width */
 }
 
 	.gridViewPager td {

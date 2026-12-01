@@ -78,15 +78,6 @@ namespace SBMS
         protected global::System.Web.UI.WebControls.LinkButton lbtnViewSO;
 
         /// <summary>
-        /// lbtnJobTrack control.
-        /// </summary>
-        /// <remarks>
-        /// Auto-generated field.
-        /// To modify move field declaration from designer file to code-behind file.
-        /// </remarks>
-        protected global::System.Web.UI.WebControls.LinkButton lbtnJobTrack;
-
-        /// <summary>
         /// lbtnLogOut control.
         /// </summary>
         /// <remarks>
@@ -769,5 +760,14 @@ namespace SBMS
         /// To modify move field declaration from designer file to code-behind file.
         /// </remarks>
         protected global::System.Web.UI.WebControls.LinkButton lbtnOKIssue;
+
+        protected global::System.Web.UI.WebControls.LinkButton LinkButton5;
+        protected global::AjaxControlToolkit.ModalPopupExtender ModalPopupExtender4;
+        protected global::System.Web.UI.WebControls.Panel PnlShort;
+        protected global::System.Web.UI.UpdatePanel UpdShort;
+        protected global::System.Web.UI.WebControls.Label lblShortLines;
+        protected global::System.Web.UI.WebControls.LinkButton lbtnShortBO;
+        protected global::System.Web.UI.WebControls.LinkButton lbtnShortCancel;
+        protected global::System.Web.UI.WebControls.LinkButton lbtnShortBack;
     }
 }

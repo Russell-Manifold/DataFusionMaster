@@ -33,9 +33,9 @@
                                                    <li><asp:LinkButton ID="ibtnStckCtl" runat="server" CssClass="buttonM" ToolTip="Inter Store Transfers, Stock adjustments, Stock Takes, Reporting" OnClick="ibtnStckCtl_Click" >Stock Control</asp:LinkButton></li>
                                                    <li>______________</li>
        
+                                                   <li><asp:LinkButton ID="ibtnJobTrack" runat="server" CssClass="buttonM" OnClick="ibtnJobTrack_Click" ToolTip="List of job cards with their sales order, customer and process."> Job Cards</asp:LinkButton></li>
                                                    <li><asp:LinkButton ID="ibtnFCasts" runat="server" CssClass="buttonM" OnClick="ibtnFCasts_Click" ToolTip="Ensure greater stock accuracy with sales forecasting"> Sales Forecasts</asp:LinkButton></li>
                                                    <asp:LinkButton ID="ibtnmrp" runat="server" CssClass="buttonM" OnClick="ibtnmrp_Click" ToolTip="What will run short, week by week, for finished goods and raw materials" Visible="false"></asp:LinkButton>
-                                                   <li><asp:LinkButton ID="ibtnJobTrack" runat="server" CssClass="buttonM" OnClick="ibtnJobTrack_Click" ToolTip="Track all Job cards, simply drag and drop their change in status"> Job Card Tracking</asp:LinkButton></li>
                                                    <li>______________</li>
                                                    <li><asp:LinkButton ID="ibtmWorksOrders" runat="server" CssClass="buttonM" OnClick="ibtmWorksOrders_Click" ToolTip="Create and view works orders for manufacturing or production" > Works Orders</asp:LinkButton></li>		
                                                    <li><asp:LinkButton ID="ibtmWOrdMgment" runat="server" CssClass="buttonM" OnClick="ibtmWOrdMgment_Click" ToolTip="Allocate raw materials to works orders and update stock levels on order completion." > Works Order Fulfillment</asp:LinkButton></li>		
@@ -131,7 +131,7 @@
                                                              <Columns>
                                                              <asp:BoundField DataField="Date" HeaderText="Date" ReadOnly="True" HeaderStyle-HorizontalAlign="Center" ItemStyle-HorizontalAlign="Center" DataFormatString="{0:dd-MMM-yy}" ItemStyle-Width="8em" />
                                                             <asp:BoundField DataField="Number" HeaderText=" Invoice#" ReadOnly="True" ItemStyle-HorizontalAlign="Left" HeaderStyle-HorizontalAlign="Left" /> 
-                                                             <asp:BoundField DataField="Quantity" HeaderText="Qty" HeaderStyle-HorizontalAlign="Center" ItemStyle-HorizontalAlign="Center" ReadOnly="True" DataFormatString="{0:N0}" />
+                                                             <asp:BoundField DataField="Quantity" HeaderText="Qty" HeaderStyle-HorizontalAlign="Center" ItemStyle-HorizontalAlign="Center" ReadOnly="True" DataFormatString="{0:#,0.####}" />
                                                              </Columns>
                                                           </asp:GridView>
                                                     </ItemTemplate>
@@ -143,11 +143,11 @@
                                             <asp:BoundField DataField="Reference" HeaderText="Reference" ReadOnly="True" SortExpression="Reference" HeaderStyle-HorizontalAlign="Left" ItemStyle-HorizontalAlign="Left" />
                                               <asp:BoundField DataField="Item" HeaderText="Code" ReadOnly="True" SortExpression="Item" HeaderStyle-HorizontalAlign="Left" ItemStyle-HorizontalAlign="Left" />
                                             <asp:BoundField DataField="Description" HeaderText="Item Description" ReadOnly="True" SortExpression="Description" HeaderStyle-HorizontalAlign="Left" ItemStyle-HorizontalAlign="Left" />
-                                            <asp:BoundField DataField="SO_Qty" HeaderText="SO_Qty" HeaderStyle-HorizontalAlign="Center" ItemStyle-HorizontalAlign="Center" ReadOnly="True" DataFormatString="{0:N0}" SortExpression="SO_Qty"/>
+                                            <asp:BoundField DataField="SO_Qty" HeaderText="SO_Qty" HeaderStyle-HorizontalAlign="Center" ItemStyle-HorizontalAlign="Center" ReadOnly="True" DataFormatString="{0:#,0.####}" SortExpression="SO_Qty"/>
                                             <asp:BoundField DataField="Nett_Line_Value" HeaderText="Nett_Line_Value" HeaderStyle-HorizontalAlign="Right" ItemStyle-HorizontalAlign="Right" ReadOnly="True" DataFormatString="{0:N2}" SortExpression="SO_Line_Value" />
                                             <asp:BoundField DataField="CountInv" HeaderText="#_Inv's" HeaderStyle-HorizontalAlign="Center" ItemStyle-HorizontalAlign="Center" ReadOnly="True" DataFormatString="{0:N0}" SortExpression="CountInv" />
-                                            <asp:BoundField DataField="QtyInv" HeaderText="Qty_Inv'd" HeaderStyle-HorizontalAlign="Center" ItemStyle-HorizontalAlign="Center"  FooterStyle-HorizontalAlign="Center" ReadOnly="True" DataFormatString="{0:N0}" SortExpression="QtyInv" />
-                                            <asp:BoundField DataField="QtyRemain" HeaderText="Qty_O/S" HeaderStyle-HorizontalAlign="Center" ItemStyle-HorizontalAlign="Center" FooterStyle-HorizontalAlign="Center" ReadOnly="True" DataFormatString="{0:N0}" SortExpression="QtyRemain"/>
+                                            <asp:BoundField DataField="QtyInv" HeaderText="Qty_Inv'd" HeaderStyle-HorizontalAlign="Center" ItemStyle-HorizontalAlign="Center"  FooterStyle-HorizontalAlign="Center" ReadOnly="True" DataFormatString="{0:#,0.####}" SortExpression="QtyInv" />
+                                            <asp:BoundField DataField="QtyRemain" HeaderText="Qty_O/S" HeaderStyle-HorizontalAlign="Center" ItemStyle-HorizontalAlign="Center" FooterStyle-HorizontalAlign="Center" ReadOnly="True" DataFormatString="{0:#,0.####}" SortExpression="QtyRemain"/>
                                             <asp:BoundField DataField="ValueRemain" HeaderText="Value_O/S" HeaderStyle-HorizontalAlign="Right" ItemStyle-HorizontalAlign="Right" FooterStyle-HorizontalAlign="Right" ReadOnly="True" DataFormatString="{0:N2}" SortExpression="ValueRemain" ItemStyle-Width="7em" />
                                             <asp:BoundField DataField="DocumentMessage" HeaderText="Message" HeaderStyle-HorizontalAlign="Right" ItemStyle-HorizontalAlign="Right" FooterStyle-HorizontalAlign="Right" ReadOnly="True" />
                                             <asp:BoundField DataField="LineMessage" HeaderText="Line_Message" HeaderStyle-HorizontalAlign="Right" ItemStyle-HorizontalAlign="Right" FooterStyle-HorizontalAlign="Right" ReadOnly="True"  />

@@ -963,7 +963,10 @@ namespace SBMS
             // Configure controls
             if (ddlStore != null)
             {
-                if (item.Physical != null && item.Physical != false)
+                // Blank = YES. Component lines made from a Sales Order / Picking Slip are saved with
+                // no Physical flag; treating blank as non-stock hid the store box, so the line was
+                // never drawn and the finished good posted at zero cost (Rimex WO 26).
+                if (item.Physical != false)
                 {
                     ConfigureStoreDropdown(ddlStore, item, itemID);
                 }
@@ -4232,6 +4235,25 @@ namespace SBMS
                                         cont = false;
                                         string msg = $"Invalid quantity for {row.Cells[2].Text.ToString()}";
                                         return msg;
+                                    }
+
+                                    // A component with no store is skipped by the draw below - stop here instead,
+                                    // before the finished good posts without it. Only a non-stock item may have no store.
+                                    if (DDStore.SelectedItem == null)
+                                    {
+                                        int rmId = Convert.ToInt32(row.Cells[0].Text);
+                                        using (SBMSEntities _dbP = new SBMSEntities(Config.GetConnectionString()))
+                                        {
+                                            var rm = _dbP.WorksOrderRMLines.FirstOrDefault(x => x.CompanyID == CoID && x.LineID == rmId);
+                                            long rmItemId = rm?.SelectionId ?? 0;
+                                            bool itemIsStock = _dbP.ItemsMasters.Where(x => x.CompanyID == CoID && x.ID == rmItemId)
+                                                                   .Select(x => x.Physical).FirstOrDefault() != false;
+                                            if (rm != null && rm.Physical != false && itemIsStock)
+                                            {
+                                                return $"No store is selected for {row.Cells[2].Text} - nothing has been posted. "
+                                                     + "Choose the store it is drawn from and manufacture again.";
+                                            }
+                                        }
                                     }
 
                                     if (CurrentUser.CompanyUseLotNumbers)

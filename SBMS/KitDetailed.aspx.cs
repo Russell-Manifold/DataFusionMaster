@@ -61,7 +61,8 @@ namespace SBMS
                 {
                     kitCode = kitH.KitCode;
                     lblFGID.Text = kitH.FGID.ToString();
-                    var item = _db.ItemsMasters.FirstOrDefault(x => x.CompanyID == CurrentUser.CoID && x.Code == kitCode);
+                    long kitItemId = kitH.FGID ?? 0;   // by item ID - codes get edited / items re-created in Sage
+                    var item = _db.ItemsMasters.FirstOrDefault(x => x.CompanyID == CurrentUser.CoID && x.ID == kitItemId);
                     
                     decimal avgCost = item?.AverageCost ?? 0; // Use 0 as default if null
                     lblItemCost.Text = avgCost.ToString("N2");

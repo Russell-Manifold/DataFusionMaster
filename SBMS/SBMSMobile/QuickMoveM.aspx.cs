@@ -155,7 +155,8 @@ namespace SBMS
 
             using (SBMSEntities db = new SBMSEntities(Config.GetConnectionString()))
             {
-                var itm = db.ItemsMasters.FirstOrDefault(x => x.CompanyID == CurrentUser.CoID && x.Code == itemCode);
+                // Code from the row: prefer the active row (an item re-created in Sage leaves an inactive row with the same code).
+                var itm = db.ItemsMasters.Where(x => x.CompanyID == CurrentUser.CoID && x.Code == itemCode).OrderByDescending(x => x.Active).FirstOrDefault();
                 if (itm == null) { SetFeedback(false, $"&#9888; {itemCode} not found."); return; }
 
                 var chosen = SourceLines(db, itemCode).FirstOrDefault(r => (r.LotNumber ?? "") == (lot ?? ""));

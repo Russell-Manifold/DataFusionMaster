@@ -169,6 +169,11 @@ namespace SBMS
         protected global::System.Web.UI.WebControls.Label lblConsignNote;
 
         /// <summary>
+        /// lblJcChanged control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.Label lblJcChanged;
+
+        /// <summary>
         /// lblDocID control.
         /// </summary>
         /// <remarks>
@@ -313,15 +318,6 @@ namespace SBMS
         protected global::System.Web.UI.WebControls.TextBox txtRep;
 
         /// <summary>
-        /// txtAddress4 control.
-        /// </summary>
-        /// <remarks>
-        /// Auto-generated field.
-        /// To modify move field declaration from designer file to code-behind file.
-        /// </remarks>
-        protected global::System.Web.UI.WebControls.TextBox txtAddress4;
-
-        /// <summary>
         /// lblStatus control.
         /// </summary>
         /// <remarks>
@@ -329,6 +325,96 @@ namespace SBMS
         /// To modify move field declaration from designer file to code-behind file.
         /// </remarks>
         protected global::System.Web.UI.WebControls.Label lblStatus;
+
+        /// <summary>
+        /// txtDeliveryBy control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.TextBox txtDeliveryBy;
+
+        /// <summary>
+        /// lbtnWaybill control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.LinkButton lbtnWaybill;
+
+        /// <summary>
+        /// pnlWaybill control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.Panel pnlWaybill;
+
+        /// <summary>
+        /// lbtnWaybillClose control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.LinkButton lbtnWaybillClose;
+
+        /// <summary>
+        /// lblWaybillSlip control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.Label lblWaybillSlip;
+
+        /// <summary>
+        /// txtWaybill control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.TextBox txtWaybill;
+
+        /// <summary>
+        /// txtWaybillComment control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.TextBox txtWaybillComment;
+
+        /// <summary>
+        /// lbtnWaybillSave control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.LinkButton lbtnWaybillSave;
+
+        /// <summary>
+        /// lbtnWaybillCancel control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.LinkButton lbtnWaybillCancel;
+
+        /// <summary>
+        /// lblWaybillMsg control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.Label lblWaybillMsg;
 
         /// <summary>
         /// GridPOLines control.
@@ -579,6 +665,24 @@ namespace SBMS
         protected global::System.Web.UI.HtmlControls.HtmlGenericControl pnlJCref;
 
         /// <summary>
+        /// divJcHeader control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.HtmlControls.HtmlGenericControl divJcHeader;
+
+        /// <summary>
+        /// DDJcHeader control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.DropDownList DDJcHeader;
+
+        /// <summary>
         /// txtMsgBody control.
         /// </summary>
         /// <remarks>
@@ -650,6 +754,24 @@ namespace SBMS
         /// lblJcMatCost control.
         /// </summary>
         protected global::System.Web.UI.WebControls.Label lblJcMatCost;
+
+        /// <summary>
+        /// lblJcMatCap control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.Label lblJcMatCap;
+
+        /// <summary>
+        /// lblJcPriceCap control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.Label lblJcPriceCap;
 
         /// <summary>
         /// lblJcQty control.

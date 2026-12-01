@@ -140,6 +140,7 @@ namespace SBMS
                     DDJobCos.Items.Add(new System.Web.UI.WebControls.ListItem(acc.AccountName ?? acc.AccountID.ToString(), acc.AccountID.ToString()));
                 string jcCos = JobCardHide.CosAccountId(_db, jcCo).ToString();
                 if (DDJobCos.Items.FindByValue(jcCos) != null) DDJobCos.SelectedValue = jcCos;
+                chkJCFullOrder.Checked = JobCardHide.FullOrderJobCards(_db, jcCo);
 
                 // Delivery note layout - raw SQL too. Standard / blank when the columns are absent.
                 try
@@ -165,6 +166,7 @@ namespace SBMS
                chkRecPriceEdit.Checked = Comp.AllowRecPriceEdit;
                chkInvWhenComplete.Checked = Comp.InvoiceWhenSOComplete;
                chkUsePacks.Checked = (bool)Comp.UsePacks;
+               chkUseBarcodes.Checked = Comp.UseBarcodes;
                 chkManfCosts.Checked = (bool)Comp.ShowManfCosts;
 
                chkLotTrack.Checked = (bool)Comp.UseLotTracking;
@@ -252,6 +254,7 @@ namespace SBMS
                     CurrentUser.AllowScannerReceive = chkScanReceive.Checked;
                     Comp.AllowScannerPutAway = chkScanPutAway.Checked;
                     CurrentUser.AllowScannerPutAway = chkScanPutAway.Checked;
+                    Comp.UseBarcodes = chkUseBarcodes.Checked;
                     Comp.BinSegments = (txtBinSegments.Text ?? "").Trim();
                     CurrentUser.BinSegments = Comp.BinSegments;
                     Comp.BinDelimiter = string.IsNullOrWhiteSpace(txtBinDelim.Text) ? "-" : txtBinDelim.Text.Trim();
@@ -386,6 +389,18 @@ namespace SBMS
                 {
                     message = (icon == "warning" ? message + " " : "Saved - but ")
                               + "the job card Cost of Sales account was NOT saved. Run Add_JobCardHideLines.sql on this database first.";
+                    icon = "warning";
+                }
+
+                // Job cards from full sales orders - raw SQL.
+                try
+                {
+                    JobCardHide.SetFullOrderJobCards(_db, CurrentUser.CoID, chkJCFullOrder.Checked);
+                }
+                catch
+                {
+                    message = (icon == "warning" ? message + " " : "Saved - but ")
+                              + "'Job cards from full sales orders' was NOT saved. Run Add_JobCardFullOrder.sql on this database first.";
                     icon = "warning";
                 }
 
@@ -526,6 +541,7 @@ namespace SBMS
                 chkMod3.Checked = chkMobileModule.Checked = true;
                 // Everything on the hidden Lots/Packs/Bins and Mobile Picking tabs is off (saved as off).
                 chkUsePacks.Checked = false;
+                chkUseBarcodes.Checked = false;
                 chkScanCount.Checked = chkScanReceive.Checked = chkScanPutAway.Checked = false;
                 chkPickSlip.Checked = chkPickByBin.Checked = false;
                 if (DDLPNMode.Items.FindByValue("off") != null) DDLPNMode.SelectedValue = "off";

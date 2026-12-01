@@ -212,7 +212,7 @@ namespace SBMS
                     txtAddress1.Text = thispo.DelAddress1 ?? "";
                     txtAddress2.Text = thispo.DelAddress2 ?? "";
                     txtAddress3.Text = thispo.DelAddress3 ?? "";
-                    txtAddress4.Text = thispo.DelAddress4 ?? "";
+                    txtDeliveryBy.Text = _db.DocHeaders.Where(x => x.CompanyID == CurrentUser.CoID && x.DocID == docid).Select(x => x.DeliveryBy).FirstOrDefault() ?? "";
 
                     lblDocCost.Text = (thispo.DocCost ?? 0m).ToString("N2");
                     lblDocGP.Text = (thispo.DocGP ?? 0m).ToString("P2");
@@ -301,6 +301,7 @@ namespace SBMS
                             && !_db.PickingSlipMasters.Any(x => x.CustomerID == CurrentUser.CoID && x.LinkedSOrdID == docid && x.PSComplete != true);
                         if (item != null && !balanceSlipMissing) DDOptions.Items.Remove(item);
                         txtPSNum.Text = thispo.LinkedPSNum.ToString();
+                        lbtnWaybill.Visible = true;
                         if (CurrentUser.UseModule2 == false || thispo.LinkedJCNum == null) lbtnViewJC.Style.Add("display", "none");
                         txtJCNum.Enabled = false;
                         lblStatus.Text = (thispo.PSStatus ?? "").ToString();
@@ -353,6 +354,8 @@ namespace SBMS
                         lbtnUndo.Style.Add("display", "none");
                         lblspan.Style.Add("display", "none");
                     }
+                    // Already updated to Sage (PostOrder sets Active = false): nothing left to update.
+                    if (thispo.Active == false) lbtnPost.Style.Add("display", "none");
                     ApiUrlCall api = new ApiUrlCall();
                     // Awaited: the grid below binds from the DB, so the Sage pull must have
                     // FINISHED first. Un-awaited, this raced LoadLines() and swallowed errors.
@@ -370,6 +373,13 @@ namespace SBMS
                         // Sage returned the order, so a Missing-in-Sage mark (if any) was wrong - clear it.
                         var dhBack = _db.DocHeaders.FirstOrDefault(x => x.CompanyID == CurrentUser.CoID && x.DocID == docid && x.MissingInSage != null);
                         if (dhBack != null) { dhBack.MissingInSage = null; _db.SaveChanges(); lblMissingSage.Visible = false; }
+                    }
+                    // Full-order job card: warn when Sage lines were added or removed after the card was made.
+                    if (soLoad == "ok" && thispo.LinkedJCID != null && thispo.Active == true)
+                    {
+                        string jcChanged = SageChangedSinceJobCard(_db, docid, Convert.ToInt64(thispo.LinkedJCID));
+                        lblJcChanged.Visible = jcChanged != null;
+                        lblJcChanged.Text = jcChanged ?? "";
                     }
                     LoadLines();
                 }
@@ -512,7 +522,7 @@ namespace SBMS
                 {
                     lblTpe.Text = "Job Card";
                     pnlJCref.Style.Add("display", "inline-block");
-                  
+                    LoadJcHeaderLines();
                 }
                 else if (DDOptions.SelectedValue == "2")
                 {
@@ -582,11 +592,15 @@ namespace SBMS
                     JCN.JCStatus = WStation.WSName;
                     JCN.JCActive = true;
                     var POLines = _db.DocLines.Where(x => x.DocID == docid).OrderBy(x => x.LineID).ToList();
-                    JCN.JCSummary = POLines[0].ItemDescription;
-                    JCN.JCQtyOfItems = POLines[0].Quantity;
+                    long hdrId = JobCardHide.FullOrderJobCards(_db, CurrentUser.CoID) ? ChosenHeaderLineId() : 0;
+                    var hdrLn = POLines.FirstOrDefault(x => hdrId != 0 && x.SBCALineID == hdrId) ?? POLines[0];
+                    JCN.JCSummary = hdrLn.ItemDescription;
+                    JCN.JCQtyOfItems = hdrLn.Quantity;
                     _db.JobCardsMasters.Add(JCN);
                     _db.SaveChanges();
-                    // get DocLines and add them to the Jobcard    
+                    if (hdrId != 0) JobCardHide.SetHeaderLineId(_db, CurrentUser.CoID, JCN.JCID, hdrId);
+                    var fromStore = FromStoreLinks(_db);
+                    // get DocLines and add them to the Jobcard
                     foreach (var Ln in POLines)
                     {
                         Boolean iskit = false;
@@ -642,6 +656,7 @@ namespace SBMS
                             Jcl.isKit = false;
                             Jcl.isKitLine = false;
                         }
+                        FillFromStore(_db, Jcl, ThisItem, fromStore);
 
                         _db.JobCardLines.Add(Jcl);
                         _db.SaveChanges();
@@ -988,10 +1003,14 @@ namespace SBMS
                 JCN.JCWSID = WStation.WSID;
                 JCN.JCStatus = WStation.WSName;
                 var POLines = _db.DocLines.Where(x => x.DocID == docid).OrderBy(x => x.LineID).ToList();
-                JCN.JCSummary = POLines[0].ItemDescription;
-                JCN.JCQtyOfItems = POLines[0].Quantity;
+                long hdrId = JobCardHide.FullOrderJobCards(_db, CurrentUser.CoID) ? ChosenHeaderLineId() : 0;
+                var hdrLn = POLines.FirstOrDefault(x => hdrId != 0 && x.SBCALineID == hdrId) ?? POLines[0];
+                JCN.JCSummary = hdrLn.ItemDescription;
+                JCN.JCQtyOfItems = hdrLn.Quantity;
                 _db.JobCardsMasters.Add(JCN);
                 _db.SaveChanges();
+                if (hdrId != 0) JobCardHide.SetHeaderLineId(_db, CurrentUser.CoID, JCN.JCID, hdrId);
+                var fromStore = FromStoreLinks(_db);
 
                 // get DocLines and add them to the Jobcard
                 foreach (var Ln in POLines)
@@ -1051,6 +1070,7 @@ namespace SBMS
                         Jcl.isKitLine = false;
                         Jcl.IsLotTracked = false;
                     }
+                    FillFromStore(_db, Jcl, ThisItem, fromStore);
 
                     _db.JobCardLines.Add(Jcl);
                     _db.SaveChanges();
@@ -1275,6 +1295,9 @@ namespace SBMS
                 // method posts exactly as it always has.
                 JobCardHide.JobInfo jcHide = JobCardHide.ForOrder(_db, CurrentUser.CoID, docid);
                 if (jcHide != null && jcHide.PrintAllLines) jcHide = null;
+                // Full-order job card: the chosen header line carries the Job Card Summary (else the first printed line).
+                long? jcHdrSbca = jcHide != null ? JobCardHide.HeaderLineId(_db, CurrentUser.CoID, jcHide.JCID) : null;
+                DocumentLine jcHeaderDL = null;
                 var jcHiddenQty = new Dictionary<long, decimal>();         // hidden quantity drawn, by item
                 long jcCosAcc = 0, jcStockAdjAcc = 0;
                 if (jcHide != null)
@@ -1321,6 +1344,7 @@ namespace SBMS
                     }
                     decimal origqty = dl.ReceiveQty ?? 0;
                     DocumentLine DL = new DocumentLine();
+                    if (jcHdrSbca != null && dl.SBCALineID == jcHdrSbca) jcHeaderDL = DL;
                     if (dl.isKit != null && (bool)dl.isKit)
                     {
                         // 1) Adjust Kit Item IN  (Stock counted down via the invoice)
@@ -1489,7 +1513,7 @@ namespace SBMS
 
                     // The first printed line is described by the Job Card Summary. Its price is the
                     // customer's own order price, untouched.
-                    DocumentLine jcFirst = documentLines[0];
+                    DocumentLine jcFirst = jcHeaderDL != null && documentLines.Contains(jcHeaderDL) ? jcHeaderDL : documentLines[0];
                     if (!string.IsNullOrWhiteSpace(jcHide.JCSummary)) jcFirst.Description = jcHide.JCSummary.Trim();
 
                     if (CurrentUser.UATMode == false && jcHiddenQty.Count > 0)
@@ -1894,6 +1918,73 @@ namespace SBMS
             Response.Redirect("~/Deliveries.aspx?docid=" + lblDocID.Text, false);
         }
 
+        // Courier waybill for the order's latest delivery (picking slip). Stored as that slip's POD number
+        // (replacing any number given on print) - the same columns the Deliveries POD popup edits.
+        protected void lbtnWaybill_Click(object sender, EventArgs e)
+        {
+            lblWaybillMsg.Text = "";
+            ViewState["WaybillPSID"] = null;
+            pnlWaybill.Visible = true;
+            try
+            {
+                using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
+                {
+                    long co = CurrentUser.CoID;
+                    // The latest slip with something picked: after a part delivery LinkedPSID already
+                    // points at the new, untouched balance slip, not the delivery that just went out.
+                    var slipIds = _db.PickingSlipMasters.Where(m => m.CustomerID == co && m.LinkedSOrdID == docid).Select(m => (long)m.PSID);
+                    long psid = _db.PickSlipLines.Where(l => slipIds.Contains(l.PSID) && l.PickComplete == true).Max(l => (long?)l.PSID)
+                             ?? _db.DocHeaders.Where(x => x.CompanyID == co && x.DocID == docid).Select(x => x.LinkedPSID).FirstOrDefault() ?? 0;
+                    var pod = _db.Database.SqlQuery<Deliveries.PodRow>(
+                        "SELECT PSID, PODNumber, PODComment, PODReceivedBy, PODConfirmedDate FROM dbo.PickingSlipMaster WHERE CustomerID = @p0 AND PSID = @p1", co, psid).FirstOrDefault();
+                    if (pod == null) { lblWaybillMsg.Text = "No picking slip found for this order."; return; }
+                    ViewState["WaybillPSID"] = pod.PSID;
+                    lblWaybillSlip.Text = Server.HtmlEncode("Picking slip " + _db.PickingSlipMasters.Where(m => m.PSID == pod.PSID).Select(m => m.PSIntNumber).FirstOrDefault());
+                    txtWaybill.Text = pod.PODNumber ?? "";
+                    txtWaybillComment.Text = pod.PODComment ?? "";
+                }
+            }
+            catch (Exception ex)
+            {
+                new ApiUrlCall().LogErrorToFile($"CoID:{CurrentUser.CoID} SO {lblDocNum.Text} open waybill failed: {ex.Message}");
+                lblWaybillMsg.Text = "Could not open the waybill: " + Server.HtmlEncode(ex.Message);
+            }
+        }
+
+        protected void lbtnWaybillSave_Click(object sender, EventArgs e)
+        {
+            if (!(ViewState["WaybillPSID"] is int psid)) return;
+            string waybill = txtWaybill.Text.Trim();
+            string comment = txtWaybillComment.Text.Trim();
+            if (waybill.Length > 30) { lblWaybillMsg.Text = "Waybill number: 30 characters at most."; return; }
+            if (comment.Length > 500) { lblWaybillMsg.Text = "Comment: 500 characters at most."; return; }
+            try
+            {
+                using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
+                {
+                    _db.Database.ExecuteSqlCommand(
+                        "UPDATE dbo.PickingSlipMaster SET PODNumber = @pod, PODComment = @comment WHERE PSID = @psid AND CustomerID = @co",
+                        new System.Data.SqlClient.SqlParameter("@pod", waybill == "" ? (object)DBNull.Value : waybill),
+                        new System.Data.SqlClient.SqlParameter("@comment", comment == "" ? (object)DBNull.Value : comment),
+                        new System.Data.SqlClient.SqlParameter("@psid", psid),
+                        new System.Data.SqlClient.SqlParameter("@co", CurrentUser.CoID));
+                }
+            }
+            catch (Exception ex)
+            {
+                new ApiUrlCall().LogErrorToFile($"CoID:{CurrentUser.CoID} SO {lblDocNum.Text} save waybill {psid} failed: {ex.Message}");
+                lblWaybillMsg.Text = "Not saved: " + Server.HtmlEncode(ex.Message);
+                return;
+            }
+            pnlWaybill.Visible = false;
+            AlertHelper.ShowSweetAlert(this, "Waybill saved.", "success");
+        }
+
+        protected void lbtnWaybillCancel_Click(object sender, EventArgs e)
+        {
+            pnlWaybill.Visible = false;
+        }
+
         protected async void lbtnPrintDN_Click(object sender, EventArgs e)
         {
             // Delivery note layout (Configuration -> Company -> Delivery Note). Only "Detailed"
@@ -2144,12 +2235,13 @@ namespace SBMS
                     // (If no line has a Sage id this is a picking-slip list, not a job card order.)
                     JobCardHide.JobInfo dnJob = JobCardHide.ForOrder(_db, CurrentUser.CoID, DH.DocID);
                     bool dnHide = dnJob != null && !dnJob.PrintAllLines && DocLines.Any(x => x.SBCALineID != 0);
+                    long? dnHdr = dnHide ? JobCardHide.HeaderLineId(_db, CurrentUser.CoID, dnJob.JCID) : null;   // full-order job card's header line
                     bool dnFirstPrinted = true;
                     foreach (var DL in DocLines)
                     {
                         if (dnHide && DL.SBCALineID == 0) continue;
                         string dnDescription = DL.ItemDescription ?? "";
-                        if (dnHide && dnFirstPrinted && !string.IsNullOrWhiteSpace(dnJob.JCSummary)) dnDescription = dnJob.JCSummary.Trim();
+                        if (dnHide && (dnHdr != null ? DL.SBCALineID == dnHdr : dnFirstPrinted) && !string.IsNullOrWhiteSpace(dnJob.JCSummary)) dnDescription = dnJob.JCSummary.Trim();
                         dnFirstPrinted = false;
                         cell4 = new PdfPCell(new Phrase(DL.ItemCode ?? "", regfont));
                         cell4.HorizontalAlignment = 0;

@@ -352,7 +352,8 @@ namespace SBMS
                 if (CurrentUser.CompanyUseLotNumbers == true
                     && string.IsNullOrEmpty(line.LotNumber))
                 {
-                    var itm = db.ItemsMasters.FirstOrDefault(x => x.CompanyID == CurrentUser.CoID && x.Code == line.ItemCode);
+                    long lineItemId = line.SelectionId;   // by item ID - codes get edited / items re-created in Sage
+                    var itm = db.ItemsMasters.FirstOrDefault(x => x.CompanyID == CurrentUser.CoID && x.ID == lineItemId);
                     if (itm != null && itm.IsLotTracked == true)
                     {
                         // The count-based sequence can collide when two devices capture

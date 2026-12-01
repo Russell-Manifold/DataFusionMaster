@@ -53,15 +53,17 @@
                                     <PagerStyle CssClass="gridViewPager" />
                                     <AlternatingRowStyle CssClass="gridViewAltRow" />
                                  <Columns>
-                                        <asp:TemplateField HeaderText="Item Code" ItemStyle-Width="10em" SortExpression="Code">
+                                        <%-- Code buttons all 25 chars wide; a longer code wraps inside its button --%>
+                                        <asp:TemplateField HeaderText="Item Code" ItemStyle-Width="1px" SortExpression="Code">
                                             <ItemTemplate>
                                                 <asp:LinkButton ID="lbtnBOM" CommandArgument='<%# Eval("ID") %>' CommandName="lbtnBOM" runat="server"
-                                                    Text='<%# Eval("Code") %>' ToolTip="View Item" style="color:#4A82AB; font-weight:600; border:1px solid #4A82AB; width:8em; min-width:8em; max-width:10em"
+                                                    Text='<%# Eval("Code") %>' ToolTip="View Item" style="color:#4A82AB; font-weight:600; border:1px solid #4A82AB; display:block; width:25ch; white-space:normal; overflow-wrap:anywhere"
                                                     OnClick="lbtnBOM_Click"></asp:LinkButton>
                                             </ItemTemplate>
                                         </asp:TemplateField>
-                                        <asp:BoundField HeaderText="Description" DataField="Description" ReadOnly="True"  SortExpression="Description"/>
-                                        <asp:BoundField HeaderText="On Hand (Sage)" DataField="QuantityOnHand" ReadOnly="True" ItemStyle-Width="6em"  HeaderStyle-HorizontalAlign="Center" ItemStyle-HorizontalAlign="Center" DataFormatString="{0:N2}" SortExpression="QuantityOnHand" />
+                                        <%-- 100% = Description takes all spare width, so the other columns shrink to their content --%>
+                                        <asp:BoundField HeaderText="Description" DataField="Description" ReadOnly="True"  SortExpression="Description" ItemStyle-Width="100%"/>
+                                        <asp:BoundField HeaderText="Sage" DataField="QuantityOnHand" ReadOnly="True" ItemStyle-Width="6em"  HeaderStyle-HorizontalAlign="Center" ItemStyle-HorizontalAlign="Center" DataFormatString="{0:N2}" SortExpression="QuantityOnHand" />
                                         <asp:BoundField HeaderText="On Hand" DataField="TotQOH_MDF" ReadOnly="True" ItemStyle-Width="6em"  HeaderStyle-HorizontalAlign="Center" ItemStyle-HorizontalAlign="Center" DataFormatString="{0:N2}" SortExpression="TotQOH_MDF" />
                                         <asp:BoundField HeaderText="Qty Picked" DataField="TotQPicked" ReadOnly="True" ItemStyle-Width="6em"  HeaderStyle-HorizontalAlign="Center" ItemStyle-HorizontalAlign="Center" DataFormatString="{0:N2}" SortExpression="TotQPicked" />   
                                         <asp:BoundField HeaderText="Qty On Job Cards" DataField="TotQJCard" ReadOnly="True" ItemStyle-Width="6em"  HeaderStyle-HorizontalAlign="Center" ItemStyle-HorizontalAlign="Center" DataFormatString="{0:N2}" SortExpression="TotQPicked" />   

@@ -296,10 +296,17 @@ namespace SBMS
                             // A serial line's LotNumber holds its first picked serial, and its
                             // dropdown is hidden but still bound - so this block, which clears
                             // LotNumber when nothing is selected, would wipe it.
+                            // "0" is the markup's own "- Lot Number-" item, still there when the
+                            // dropdown was never filled - it is no lot either.
                             if (!lineIsSerialItem
-                                && (DDlotNum.SelectedItem == null || DDlotNum.SelectedItem.Value.ToLower().Contains("number") || DDlotNum.Items.Count == 0))
+                                && (DDlotNum.SelectedItem == null || DDlotNum.SelectedItem.Value.ToLower().Contains("number") || DDlotNum.SelectedValue == "0" || DDlotNum.Items.Count == 0))
                             {
-                                if (DDlotNum.SelectedItem.Value.ToLower().Contains("number"))
+                                // Ticking Done with no lot chosen used to clear the lot and complete
+                                // the line anyway, so the stock left with no lot recorded. Now it is
+                                // refused. Un-ticking still clears it as before, and so does a line
+                                // whose dropdown is hidden (company lot tracking switched off), since
+                                // there is nothing the operator could choose.
+                                if (!chkComplete.Checked || !DDlotNum.Visible)
                                 {
                                     NewPSLine.LotNumber = string.Empty;
                                     _db.SaveChanges();
@@ -370,8 +377,11 @@ namespace SBMS
                     {
                         // Not on a serial line: its LotNumber holds the first picked serial and
                         // the dropdown is hidden but still bound, so this would clobber it.
+                        // Not "0" either: that is the unfilled dropdown, and saving it overwrote
+                        // the lot the "+" chooser had set.
                         if (!lineIsSerialItem
-                            && !DDlotNum.SelectedValue.ToLower().ToString().Contains("number"))
+                            && !DDlotNum.SelectedValue.ToLower().ToString().Contains("number")
+                            && DDlotNum.SelectedValue != "0")
                             NewPSLine.LotNumber = DDlotNum.SelectedValue.ToString();
                     }
                     NewPSLine.PickTime = DateTime.Now;
@@ -383,7 +393,8 @@ namespace SBMS
                         // Not on a serial line: its LotNumber holds the first picked serial and
                         // the dropdown is hidden but still bound, so this would clobber it.
                         if (!lineIsSerialItem
-                            && !DDlotNum.SelectedValue.ToLower().ToString().Contains("number"))
+                            && !DDlotNum.SelectedValue.ToLower().ToString().Contains("number")
+                            && DDlotNum.SelectedValue != "0")
                             NewPSLine.LotNumber = DDlotNum.SelectedValue.ToString();
                         _db.SaveChanges();
                     }
@@ -950,7 +961,10 @@ namespace SBMS
                 }
                 if (CurrentUser.CompanyUseLotNumbers == true)
                 {   
-                    if (StoreList.Count == 1 && DDStore.SelectedIndex > -1)
+                    // A lot item in more than one store gets its lots once a store is chosen.
+                    // It never got them before, so the dropdown sat on "- Lot Number-" (value "0").
+                    if ((StoreList.Count == 1 && DDStore.SelectedIndex > -1)
+                        || (item.IsLotTracked == true && DDStore.SelectedIndex > 0))
                     {
                         if (item.IsLotTracked == true)
                         {
@@ -1219,11 +1233,10 @@ namespace SBMS
                 PSLine.StoreCodeFrom = StoreCode;
                 _db.SaveChanges();
             }
-            if (!DDlotNum.Visible)
-            {
-                long ItemID = Convert.ToInt64(row.Cells[0].Text.ToString());
-                PopulateDDLotNumbers(row, StoreCode, ItemID);
-            }
+            // Was "if (!DDlotNum.Visible)", so only a HIDDEN dropdown was ever refilled for the
+            // new store. A lot item in more than one store - the one row that needs it - never was.
+            long ItemID = Convert.ToInt64(row.Cells[0].Text.ToString());
+            PopulateDDLotNumbers(row, StoreCode, ItemID);
         }
         private void PopulateDDLotNumbers(GridViewRow row, string StCode, long ItemID)
         {

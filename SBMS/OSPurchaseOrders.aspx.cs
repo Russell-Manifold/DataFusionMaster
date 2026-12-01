@@ -51,10 +51,8 @@ namespace SBMS
                 JObject POResult = await api.LoadPurchaseOrders(CurrentUser);
                 if (POResult != null && POResult["error"] != null)
                 {
-                    string message = POResult["error"].ToString();
-                    string errMsg = $"CoID: {CurrentUser.CoID} + OS PurchaseOrder Error 56 - {message} ";
-                    api.LogErrorToFile(errMsg);
-                    AlertHelper.ShowSweetAlert(this, message, "error");
+                    // Sage's answer, shown to the user; not logged (slow calls / 429s are, by SageTimingHandler).
+                    AlertHelper.ShowSweetAlert(this, POResult["error"].ToString(), "error");
                 }
 
                 BindData();
@@ -362,7 +360,7 @@ namespace SBMS
         {
             if (CurrentUser != null)
             {
-                Response.Redirect("~/JobTracking.aspx?user=" + CurrentUser.UserGuiD, false);
+                Response.Redirect("~/JobCards.aspx?user=" + CurrentUser.UserGuiD, false);
             }
             else
             {

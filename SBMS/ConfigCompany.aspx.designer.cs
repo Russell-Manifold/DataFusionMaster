@@ -588,6 +588,8 @@ namespace SBMS
         /// </remarks>
         protected global::System.Web.UI.WebControls.CheckBox chkSerialTrack;
 
+        protected global::System.Web.UI.WebControls.CheckBox chkUseBarcodes;
+
         /// <summary>
         /// chkUsePacks control.
         /// </summary>
@@ -668,6 +670,15 @@ namespace SBMS
         /// To modify move field declaration from designer file to code-behind file.
         /// </remarks>
         protected global::System.Web.UI.WebControls.CheckBox chkPickByBin;
+
+        /// <summary>
+        /// chkJCFullOrder control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.CheckBox chkJCFullOrder;
 
         /// <summary>
         /// chkPickSlip control.

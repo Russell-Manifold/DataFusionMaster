@@ -825,6 +825,7 @@
     <Content Include="images\Forecasta.png" />
     <Content Include="images\Forecasta2.png" />
     <Content Include="images\ItemMove.png" />
+    <Content Include="images\JobCards.png" />
     <Content Include="images\JobTrack.png" />
     <Content Include="images\PickSlips.png" />
     <Content Include="images\PickSlips2.png" />
@@ -855,6 +856,7 @@
     <Content Include="lib\toastr\toastr.less" />
     <Content Include="lib\toastr\toastr.scss" />
     <Content Include="KeepAlive.ashx" />
+    <Content Include="PaymentNotify.ashx" />
     <EntityDeploy Include="Models\SBMS.edmx">
       <Generator>EntityModelCodeGenerator</Generator>
       <LastGenOutput>SBMS.Designer.cs</LastGenOutput>
@@ -930,6 +932,7 @@
     <Content Include="lib\jquery\LICENSE.txt" />
     <Content Include="OSSalesOrders.aspx" />
     <Content Include="JobCard.aspx" />
+    <Content Include="JobCards.aspx" />
     <Content Include="SalesOrder.aspx" />
     <Content Include="StockMovement.aspx" />
     <Content Include="TransferSelect.aspx" />
@@ -1128,6 +1131,7 @@
     <Compile Include="Classes\GetErrorResults.cs" />
     <Compile Include="Classes\IEnumerableExtensions.cs" />
     <Compile Include="Classes\KeepAlive.cs" />
+    <Compile Include="Classes\PaymentNotify.cs" />
     <Compile Include="Classes\PDFFooter.cs" />
     <Compile Include="Classes\SessionValidator.cs" />
     <Compile Include="Classes\BinMask.cs" />
@@ -1978,6 +1982,13 @@
     <Compile Include="JobCard.aspx.cs">
       <DependentUpon>JobCard.aspx</DependentUpon>
       <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="JobCards.aspx.cs">
+      <DependentUpon>JobCards.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="JobCards.aspx.designer.cs">
+      <DependentUpon>JobCards.aspx</DependentUpon>
     </Compile>
     <Compile Include="JobCard.aspx.designer.cs">
       <DependentUpon>JobCard.aspx</DependentUpon>

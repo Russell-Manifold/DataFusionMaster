@@ -171,7 +171,8 @@
                                        <td>Use Module 3 (BOM's, Kit's, Manufacturing + more)</td>
                                        <td><asp:CheckBox ID="chkMod3" runat="server" Checked="true" Enabled="false" /></td>
                                    </tr>
-                                    <tr>
+                                    <%-- Slim hidden: new sign-ups always start non-slim; Syncflo switches slim on when a customer asks --%>
+                                    <tr style="display:none">
                                        <td>Slim - Works Orders Only version<br /><small>Works Orders, BOMs and Items only. No receiving, picking, stores, lots or roles, and Data Fusion never changes a cost. Cannot be changed once you have stock history.</small></td>
                                        <td><asp:CheckBox ID="chkSageStockOnly" runat="server" onclick="var l=document.querySelector('input[id$=chkLotTrack]'); if(l){ if(this.checked){ l.checked=false; } l.disabled=this.checked; }" /></td>
                                    </tr>

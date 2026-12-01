@@ -12,6 +12,17 @@ namespace SBMS
     {
        UserDetails userDets;
         Guid userGuid;
+
+        // Every Sage area Data Fusion reads or saves (key = the API name in the URL), for the "Sage access needed" alert.
+        // Company/GET is left out: it runs at login, so a user who got this far already has it.
+        static readonly System.Collections.Generic.Dictionary<string, string> SageAreaNames = new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Account"] = "Accounts", ["TaxType"] = "Tax Types", ["Customer"] = "Customers", ["CustomerReturn"] = "Customer Returns",
+            ["CustomerAdjustment"] = "Customer Adjustments", ["Item"] = "Items", ["ItemBundle"] = "Item Bundles", ["ItemAdjustment"] = "Item Adjustments",
+            ["SalesOrder"] = "Sales Orders", ["TaxInvoice"] = "Tax Invoices", ["DocumentHeaderNote"] = "Document Notes",
+            ["PurchaseOrder"] = "Purchase Orders", ["PurchaseOrderAttachment"] = "Purchase Order Attachments",
+            ["SupplierInvoice"] = "Supplier Invoices", ["SupplierAdjustment"] = "Supplier Adjustments", ["JournalEntry"] = "Journal Entries"
+        };
         protected void Page_Load(object sender, EventArgs e)
         {
             userDets = Session["UserDetails"] as UserDetails;
@@ -64,15 +75,33 @@ namespace SBMS
                     }
                 }
                 showhidebuttons();
+                // Sage refused one or more areas with 403: the fix is in Sage. List the refused areas, then the ones
+                // not called yet, so the customer fixes their Sage user rights in one go instead of one at a time.
+                if (ApiUrlCall.SageAccess.TryGetValue(userDets.CoID, out var access) && access.Values.Contains(false))
+                {
+                    string refused = string.Join(", ", access.Where(a => !a.Value).Select(a => SageAreaNames.TryGetValue(a.Key, out string n) ? n : a.Key));
+                    string notYet = string.Join(", ", SageAreaNames.Where(a => !access.ContainsKey(a.Key)).Select(a => a.Value));
+                    AlertHelper.ShowSweetAlert(this,
+                        "Sage is not allowing your Sage login to use: " + refused + " (Sage says: This user is not authorised to use this method). " +
+                        "Please ask the administrator of your Sage company to give your Sage user view and save access to these" +
+                        (notYet.Length > 0 ? ", and also to: " + notYet + " (Data Fusion has not used these yet)" : "") +
+                        ". Data Fusion picks the change up automatically within about 30 minutes.",
+                        "warning", "Sage access needed");
+                }
                 if (userDets.ExpiryDate < DateTime.Now)
                 {
                     AlertHelper.ShowSweetAlert(this, "Your subscription has expired, unable to continue. Please contact support for renewal", "error", "Login Error");
                     return;
                 }
-                if (userDets.ExpiryDate <= DateTime.Now.AddDays(60))
+                // ExpiryDate = paid-up date + GraceDays. Warn from 7 days before the paid-up date (when
+                // NestERP emails the next invoice; 60 showed monthly payers the warning all month) through the grace days.
+                DateTime paidUntil = userDets.ExpiryDate.AddDays(-UserDetails.GraceDays);
+                if (paidUntil <= DateTime.Now.AddDays(7))
                  {
-                   
-                    lblWarn.Text = $"Your subscription expires in {(userDets.ExpiryDate - DateTime.Now).Days} days. Please contact support to renew";
+
+                    lblWarn.Text = paidUntil <= DateTime.Now
+                        ? $"Payment for your subscription has not been received. Access stops on {userDets.ExpiryDate:dd MMM yyyy}. If you have already paid, please contact support."
+                        : $"Your subscription expires in {(paidUntil - DateTime.Now).Days} days. Please contact support to renew";
                     lblWarn.Style.Add("display", "inline-block");
                     return;
                 }
@@ -100,7 +129,7 @@ namespace SBMS
                 ibtnmrp2.Style.Add("display", "none");
                 if (userDets.CanSalesForecast != true) ibtnFCasts.Style.Add("display", "none");
                 if (userDets.CanSeeFGDemands != true) ibtnmrp.Style.Add("display", "none");
-                if (userDets.CanTrackJobCards != true) ibtnJobTrack.Style.Add("display", "none");
+                if (userDets.CanTrackJobCards != true) ibtnJobCards.Style.Add("display", "none");
             }
             else
             {
@@ -294,7 +323,7 @@ namespace SBMS
             }
         }
 
-        protected void ibtnJobTrack_Click(object sender, EventArgs e)
+        protected void ibtnJobCards_Click(object sender, EventArgs e)
         {
             if (userDets != null)
             {
@@ -303,7 +332,7 @@ namespace SBMS
                     AlertHelper.ShowSweetAlert(this, "Your subscription has expired, unable to continue. Please contact support for renewal", "error", "Login Error");
                     return;
                 }
-                Response.Redirect("~/JobTracking.aspx?user=" + userDets.UserGuiD, false);
+                Response.Redirect("~/JobCards.aspx?user=" + userDets.UserGuiD, false);
             }
             else
             {

@@ -1,0 +1,1 @@
+14:57:57 - CoID:11961 SO reconcile: 26 of 26 open orders checked, 0 not found in Sage (marked Missing in Sage), 0 found again (mark cleared), 0 skipped on Sage errors, 1 missing 30+ days with no picking slip deleted

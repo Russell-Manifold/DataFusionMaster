@@ -119,6 +119,11 @@ namespace SBMS
             using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
             {
                 var Item = _db.ItemsMasters.Where(x => x.CompanyID == CoID && x.ID == itmid).FirstOrDefault();
+                if (Item == null)   // no such item for this company (old link): back to the item list instead of a crash
+                {
+                    Response.Redirect("~/ItemsHeaders.aspx", false); Context.ApplicationInstance.CompleteRequest();
+                    return;
+                }
                 lblItemCode.Text = Item.Code ?? "";
                 txtDescription.Text = Item.Description ?? "";
                 txtWeight.Text = Item.NettMass.ToString() ?? "";

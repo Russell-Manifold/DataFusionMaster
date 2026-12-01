@@ -287,7 +287,8 @@ namespace SBMS
             long coId = CurrentUser.CoID;
             using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
             {
-                var itm = _db.ItemsMasters.FirstOrDefault(x => x.CompanyID == coId && x.Code == code);
+                // Typed code: prefer the active row (an item re-created in Sage leaves an inactive row with the same code).
+                var itm = _db.ItemsMasters.Where(x => x.CompanyID == coId && x.Code == code).OrderByDescending(x => x.Active).FirstOrDefault();
                 if (itm == null)
                 {
                     AlertHelper.ShowSweetAlert(this, "No item with code " + code.Replace("'", "") + " was found.", "error");

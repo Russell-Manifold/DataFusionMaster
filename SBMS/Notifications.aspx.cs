@@ -86,6 +86,12 @@ namespace SBMS
             }
         }
 
+        // Every open Dashboard / OS Sales Orders tab polls this every 60 s. One Sage sync per company at a
+        // time, and the next no sooner than SyncGapMinutes after the last finished, however many tabs poll.
+        // Value = when the last sync finished; DateTime.MaxValue while one is running.
+        private static readonly Dictionary<long, DateTime> _lastSync = new Dictionary<long, DateTime>();
+        private const int SyncGapMinutes = 3;
+
         [WebMethod]
         public static string GetNewSalesOrders()
         {
@@ -98,26 +104,41 @@ namespace SBMS
             if (currentUser == null)
                 return "Session expired";
 
-            // Sage refused this company's login recently (401/403): don't ask again every minute.
-            if (ApiUrlCall.SageRefusedUntil.TryGetValue(currentUser.CoID, out DateTime refusedUntil) && refusedUntil > DateTime.Now)
-                return "Sage refused - paused";
+            // Sage refused this company's item sync recently (401/403): don't ask for items again every
+            // minute. Orders still sync - a 403 on items can just mean the Sage user has no item rights.
+            bool itemsPaused = ApiUrlCall.SageRefusedUntil.TryGetValue(currentUser.CoID, out DateTime refusedUntil) && refusedUntil > DateTime.Now;
 
-            return Task.Run(async () =>
+            long coId = currentUser.CoID;
+            lock (_lastSync)
             {
-                try
+                if (_lastSync.TryGetValue(coId, out DateTime last) && last > DateTime.Now.AddMinutes(-SyncGapMinutes))
+                    return "Skipped";
+                _lastSync[coId] = DateTime.MaxValue;
+            }
+
+            try
+            {
+                return Task.Run(async () =>
                 {
-                    // Simulate API calls for new sales orders
-                    ApiUrlCall api = new ApiUrlCall();
-                    await api.LoadSalesOrders(currentUser);
-                    await api.LoadPurchaseOrders(currentUser);
-                   var errors = await api.LoadItems(currentUser);
-                    return "Success";
-                }
-                catch (Exception ex)
-                {
-                    return $"Error: {ex.Message}";
-                }
-            }).GetAwaiter().GetResult();
+                    try
+                    {
+                        // Simulate API calls for new sales orders
+                        ApiUrlCall api = new ApiUrlCall();
+                        await api.LoadSalesOrders(currentUser);
+                        await api.LoadPurchaseOrders(currentUser);
+                        if (!itemsPaused) await api.LoadItems(currentUser);
+                        return "Success";
+                    }
+                    catch (Exception ex)
+                    {
+                        return $"Error: {ex.Message}";
+                    }
+                }).GetAwaiter().GetResult();
+            }
+            finally
+            {
+                lock (_lastSync) _lastSync[coId] = DateTime.Now;
+            }
         }
     }
 }

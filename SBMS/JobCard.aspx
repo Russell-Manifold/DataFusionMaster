@@ -18,10 +18,8 @@
                     <div class="2u 12u$(medium)"><a href="https://mydatafusion.online" title="My Data Fusion website"><img src="images/logo.png" style="float:left" class="logoImg"/></a></div>
                     <div class="8u 12u$(medium)">
                         <asp:LinkButton ID="lbtnHome" runat="server" class="buttonC icon fa-home" onclick="lbtnHome_Click">&nbsp;&nbsp;</asp:LinkButton>
-                        <asp:LinkButton ID="lbtnSalesOrd" runat="server" class="buttonC icon fa-book" PostBackUrl="~/OSSalesOrders.aspx">&nbsp;Open Sales Orders</asp:LinkButton>
-                        <asp:LinkButton ID="lbtnViewSO" runat="server" CssClass="buttonC icon fa-arrow-circle-o-left" ToolTip="View Sales Order" OnClick="lbtnViewSO_Click">&nbsp;Sales Order</asp:LinkButton>
-                        <asp:LinkButton ID="lbtnJobTrack" runat="server" class="buttonC icon fa-sitemap" PostBackUrl="~/JobTracking.aspx">&nbsp;Job Card Tracking</asp:LinkButton>
-                        <asp:LinkButton ID="lbtnLogOut" runat="server" class="buttonTransparent icon fa-eject" Style="float: right" ToolTip="Log Out" OnClick="lbtnLogOut_Click">&nbsp;</asp:LinkButton>
+                        <asp:LinkButton ID="lbtnSalesOrd" runat="server" class="buttonC icon fa-book" PostBackUrl="~/JobCards.aspx">&nbsp;Job Cards</asp:LinkButton>
+                        <asp:LinkButton ID="lbtnViewSO" runat="server" CssClass="buttonC icon fa-arrow-circle-o-left" ToolTip="View Sales Order" OnClick="lbtnViewSO_Click">&nbsp;Sales Order</asp:LinkButton>                        <asp:LinkButton ID="lbtnLogOut" runat="server" class="buttonTransparent icon fa-eject" Style="float: right" ToolTip="Log Out" OnClick="lbtnLogOut_Click">&nbsp;</asp:LinkButton>
                         <br />
                         <br />
                         <h2 style="padding-top: 0; line-height: 1em">Job Card</h2>
@@ -363,6 +361,30 @@
                          </div>
                      </div>
                  </asp:Panel>
+
+                <%-- Full-order job card close-off: order lines not fully fitted. Back order or cancel the rest. --%>
+                <asp:LinkButton ID="LinkButton5" runat="server" Style="display: none">LinkButton</asp:LinkButton>
+                <cci:ModalPopupExtender ID="ModalPopupExtender4" runat="server" BackgroundCssClass="ModalPopupBG" CancelControlID="lbtnShortBack" Drag="true" PopupControlID="PnlShort" PopupDragHandleControlID="PopupHeader" TargetControlID="LinkButton5"></cci:ModalPopupExtender>
+                <asp:Panel ID="PnlShort" runat="server" Style="display: none">
+                    <div class="HellowWorldPopup">
+                        <div id="DivShort" class="PopupHeader">
+                            <h3>Not everything on the order was fitted</h3>
+                        </div>
+                        <div class="PopupBody">
+                            <asp:UpdatePanel ID="UpdShort" runat="server" UpdateMode="Always">
+                                <ContentTemplate>
+                                    <asp:Label ID="lblShortLines" runat="server" Text=""></asp:Label>
+                                </ContentTemplate>
+                            </asp:UpdatePanel>
+                            <h5>What happens to the rest?</h5>
+                        </div>
+                        <div class="Controls" style="text-align:center">
+                            <asp:LinkButton ID="lbtnShortBO" runat="server" CssClass="buttonRed" OnClick="lbtnShortBO_Click" ToolTip="Close off. The rest goes onto a new back order Sales Order in Sage when the order is updated.">Back order the rest</asp:LinkButton>&nbsp;&nbsp;
+                            <asp:LinkButton ID="lbtnShortCancel" runat="server" CssClass="buttonCancel" OnClick="lbtnShortCancel_Click" ToolTip="Close off. The rest is taken off the order when it is updated to Sage.">Cancel the rest</asp:LinkButton><br /><br />
+                            <asp:LinkButton ID="lbtnShortBack" runat="server">Go back to the job card</asp:LinkButton>
+                        </div>
+                    </div>
+                </asp:Panel>
             </div>
         </div>
     </form>

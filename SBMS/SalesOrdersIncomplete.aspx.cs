@@ -1,10 +1,13 @@
 ﻿using ClosedXML.Excel;
 using SBMS.Classes;
+using SBMS.Models;
 using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Web;
 using System.Web.UI;
@@ -93,74 +96,94 @@ namespace SBMS
             }
         }
 
+        // Open SO lines (Pending / Overdue) from DocHeader / DocLines, with what has been invoiced
+        // against each line from dbo.SOInvoiceLines (invoice FromDocument = SO number, matched on the
+        // line description as before). Used to read DITransactionsTbl, which is being retired.
+        // Same columns, same order - loadgrid and the Excel export address them by position.
         private void CollectData()
         {
-            DataSet ds = new DataSet();
-            string filtstr = string.Empty, CoFilt = string.Empty, dtfilt = string.Empty;
-            string cmdstring = "";
+            long co = CurrentUser.CoID;
+            string[] open = { "Pending", "Overdue" };
 
-            DataSet MyDS = new DataSet();
+            DataTable t = new DataTable();
+            t.Columns.Add("Number", typeof(string));
+            t.Columns.Add("SO_Date", typeof(DateTime));
+            t.Columns.Add("Customer_Name", typeof(string));
+            t.Columns.Add("Reference", typeof(string));
+            t.Columns.Add("Item", typeof(string));
+            t.Columns.Add("Description", typeof(string));
+            t.Columns.Add("SO_Qty", typeof(decimal));
+            t.Columns.Add("Nett_Line_Value", typeof(decimal));
+            t.Columns.Add("Due_Date", typeof(DateTime));
+            t.Columns.Add("CountInv", typeof(int));
+            t.Columns.Add("QtyInv", typeof(decimal));
+            t.Columns.Add("Unit_Price_Excl", typeof(decimal));
+            t.Columns.Add("QtyRemain", typeof(decimal));
+            t.Columns.Add("ValueRemain", typeof(decimal));
+            t.Columns.Add("DocumentMessage", typeof(string));
+            t.Columns.Add("LineMessage", typeof(string));
 
-            cmdstring = "Select Number, [Date] as SO_Date, Customer_Name, Reference, Item, Description, Quantity As SO_Qty, [Nett_Line_Total] as Nett_Line_Value, DateDue as Due_Date," +
-                            "(SELECT COUNT(Quantity) FROM  DITransactionsTbl As DITransactionsTbl1 WHERE From_Document = DITransactionsTbl.Number AND Description = DITransactionsTbl.Description) As CountInv, " +
-                            "(SELECT SUM(Quantity) FROM  DITransactionsTbl As DITransactionsTbl1 WHERE From_Document = DITransactionsTbl.Number AND Description = DITransactionsTbl.Description) As QtyInv, Unit_Price_Excl," +
-                           " QtyRemain, ValueRemain, DocumentMessage, LineMessage" +
-                           "  FROM DITransactionsTbl WHERE CoID = '" + CurrentUser.CoID + "' AND [Type] = '" + "Sales_Order" + "' AND (Status = '" + "Pending" + "' OR Status = '" + "Overdue" + " ')";
-
-            string conString = ApiUrlCall.constrP;
-#if DEBUG
-            conString = ApiUrlCall.constr;
-#endif
-
-            using (SqlConnection con = new SqlConnection(conString))
+            // Invoiced so far per open SO line: count of invoice lines and their total qty.
+            var invoiced = new Dictionary<string, (int Count, decimal Qty)>(StringComparer.OrdinalIgnoreCase);
+            using (SqlConnection con = new SqlConnection(Config.GetRawConnectionString()))
+            using (SqlCommand cmd = new SqlCommand(
+                "SELECT i.SONumber, i.Description, i.Quantity FROM SOInvoiceLines i " +
+                "WHERE i.CoID = @co AND i.SONumber IN (SELECT h.DocumentNumber FROM DocHeader h " +
+                "WHERE h.CompanyID = @co AND h.DocType = 5 AND h.Status IN ('Pending', 'Overdue'))", con))
             {
-                using (var command = new SqlCommand())
+                cmd.Parameters.Add("@co", SqlDbType.BigInt).Value = co;
+                con.Open();
+                using (SqlDataReader rd = cmd.ExecuteReader())
                 {
-                    using (var oda = new SqlDataAdapter())
+                    while (rd.Read())
                     {
-                        command.CommandText = cmdstring;
-                        command.Connection = con;
-                        con.Open();
-                        oda.SelectCommand = command;
-                        oda.Fill(MyDS);
-                        con.Close();
+                        string key = InvKey(rd.GetString(0), rd.IsDBNull(1) ? "" : rd.GetString(1));
+                        invoiced.TryGetValue(key, out var v);
+                        invoiced[key] = (v.Count + 1, v.Qty + (rd.IsDBNull(2) ? 0m : rd.GetDecimal(2)));
                     }
                 }
             }
 
-            if (MyDS.Tables[0].Rows.Count > 0)
+            using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
             {
-                double OSQty = 0, thisqty = 0, lineval = 0, invqty = 0, UnitPrExcl = 0;
-                foreach (DataRow dr in MyDS.Tables[0].Rows)
-                {
-                    thisqty = Convert.ToDouble(dr[6], CultureInfo.InvariantCulture);
-                    lineval = Convert.ToDouble(dr[7], CultureInfo.InvariantCulture);
-                    if (dr[7].ToString() != "") UnitPrExcl = Math.Round((lineval / thisqty), 2);
+                var rows = (from h in _db.DocHeaders
+                            join l in _db.DocLines on h.DocID equals l.DocID
+                            where h.CompanyID == co && h.DocType == 5 && open.Contains(h.Status) && l.CompanyID == co
+                            orderby h.DocumentNumber, l.LineID
+                            select new
+                            {
+                                h.DocumentNumber, h.DocDate, h.CustSupName, h.Reference, l.ItemCode, l.ItemDescription,
+                                l.Quantity, l.Exclusive, h.DueDelDate, l.UnitPriceExclusive, h.Message, l.Comments
+                            }).ToList();
 
-                    if (dr[10].ToString() != "")
-                    {
-                        invqty = Convert.ToDouble(dr[10], CultureInfo.InvariantCulture);
-                        OSQty = thisqty - invqty;
-                        dr[12] = OSQty.ToString("#.00");
-                        dr[13] = Math.Round((OSQty * (UnitPrExcl)), 2).ToString("#.00");
-                    }
-                    else
-                    {
-                        dr[12] = thisqty.ToString("#.00");
-                        dr[13] = lineval.ToString("#.00");
-                    }
-                }
-                if (chkZero.Checked)
+                foreach (var r in rows)
                 {
-                    MyDS.Tables[0].DefaultView.RowFilter = "QtyRemain > 0";
+                    decimal soQty = r.Quantity ?? 0m;
+                    decimal lineVal = r.Exclusive ?? 0m;   // line excl; a document-level discount is not applied
+                    object countInv = 0, qtyInv = DBNull.Value;
+                    decimal qtyRemain = soQty, valueRemain = lineVal;
+                    if (invoiced.TryGetValue(InvKey(r.DocumentNumber, r.ItemDescription), out var inv))
+                    {
+                        countInv = inv.Count;
+                        qtyInv = inv.Qty;
+                        decimal unitPr = soQty != 0 ? Math.Round(lineVal / soQty, 2) : 0m;
+                        qtyRemain = soQty - inv.Qty;
+                        valueRemain = Math.Round(qtyRemain * unitPr, 2);
+                    }
+                    if (chkZero.Checked && qtyRemain <= 0) continue;
+
+                    t.Rows.Add(r.DocumentNumber, (object)r.DocDate ?? DBNull.Value, r.CustSupName, r.Reference, r.ItemCode,
+                               r.ItemDescription, soQty, lineVal, (object)r.DueDelDate ?? DBNull.Value, countInv, qtyInv,
+                               r.UnitPriceExclusive ?? 0m, qtyRemain, valueRemain, r.Message, r.Comments);
                 }
-                else
-                {
-                    MyDS.Tables[0].DefaultView.RowFilter = "";
-                }
-                MainDtbl = MyDS.Tables[0].DefaultView.ToTable();
             }
+            MainDtbl = t;
         }
+
+        // Invoice line -> SO line match: SO number + line description, ignoring case and trailing
+        // spaces (what the old SQL "Description = Description" comparison did).
+        private static string InvKey(string soNumber, string description) =>
+            (soNumber ?? "").Trim() + "|" + (description ?? "").TrimEnd();
 
         protected void lbtnHome_Click(object sender, EventArgs e)
         {
@@ -390,7 +413,18 @@ namespace SBMS
                 LinkButton lnkExpand = row.FindControl("lnkExpand") as LinkButton;
                 LinkButton lnkCollapse = row.FindControl("lnkCollapse") as LinkButton;
 
-                DataSet DS = ApiUrlCall.GetSQLDataFromString("Select [Date], Number, Quantity FROM DITransactionsTbl WHERE CoID = '" + CurrentUser.CoID + "' AND From_Document = '" + row.Cells[1].Text.ToString() + "' AND Item = '" + row.Cells[6].Text.ToString() + "'");
+                // Invoices raised against this SO line (dbo.SOInvoiceLines; was DITransactionsTbl).
+                DataTable DS = new DataTable();
+                using (SqlConnection con = new SqlConnection(Config.GetRawConnectionString()))
+                using (SqlDataAdapter da = new SqlDataAdapter(
+                    "SELECT InvDate AS [Date], InvNumber AS Number, Quantity FROM SOInvoiceLines " +
+                    "WHERE CoID = @co AND SONumber = @so AND ItemCode = @item ORDER BY InvDate", con))
+                {
+                    da.SelectCommand.Parameters.Add("@co", SqlDbType.BigInt).Value = CurrentUser.CoID;
+                    da.SelectCommand.Parameters.Add("@so", SqlDbType.NVarChar, 50).Value = HttpUtility.HtmlDecode(row.Cells[1].Text);
+                    da.SelectCommand.Parameters.Add("@item", SqlDbType.NVarChar, 100).Value = HttpUtility.HtmlDecode(row.Cells[6].Text);
+                    da.Fill(DS);
+                }
                 nestedGridView.DataSource = DS;
                 nestedGridView.DataBind();
                 nestedGridView.Visible = true;
@@ -495,7 +529,7 @@ namespace SBMS
         {
             if (CurrentUser != null)
             {
-                Response.Redirect("~/JobTracking.aspx?user=" + CurrentUser.UserGuiD, false);
+                Response.Redirect("~/JobCards.aspx?user=" + CurrentUser.UserGuiD, false);
             }
             else
             {
@@ -560,10 +594,9 @@ namespace SBMS
             }
             try
             {
-                await ApiUrlCall.DILoadSalesOrders(CurrentUser);
-                await ApiUrlCall.LoadInvoices(CurrentUser);
-                await ApiUrlCall.LoadCustAdjustments(CurrentUser);
-                await ApiUrlCall.LoadSalesCreditNotes(CurrentUser);
+                await new ApiUrlCall().LoadSalesOrders(CurrentUser);   // SO headers + lines into DocHeader / DocLines
+                await ApiUrlCall.LoadInvoices(CurrentUser);            // invoice lines from SOs into SOInvoiceLines
+                // DILoadSalesOrders / LoadCustAdjustments / LoadSalesCreditNotes only fed DITransactionsTbl.
             }
             catch (Exception ex)
             {

@@ -62,10 +62,8 @@ namespace SBMS
                     HostingEnvironment.QueueBackgroundWorkItem(ct => new ApiUrlCall().ReconcileOpenSalesOrders(forReconcile, ct));
                     if (SOResult != null && SOResult["error"] != null)
                     {
-                        string message = SOResult["error"].ToString();
-                        string errMsg = $"CoID: {CurrentUser.CoID} + OS SalesOrder Error 54 - {message} ";
-                        api.LogErrorToFile(errMsg);
-                        AlertHelper.ShowSweetAlert(this, message, "error");
+                        // Sage's answer, shown to the user; not logged (slow calls / 429s are, by SageTimingHandler).
+                        AlertHelper.ShowSweetAlert(this, SOResult["error"].ToString(), "error");
                     }
                     BindData();
                     LoadDD();
@@ -514,7 +512,7 @@ namespace SBMS
         {
             if (CurrentUser != null)
             {
-                Response.Redirect("~/JobTracking.aspx?user=" + CurrentUser.UserGuiD, false);
+                Response.Redirect("~/JobCards.aspx?user=" + CurrentUser.UserGuiD, false);
             }
             else
             {

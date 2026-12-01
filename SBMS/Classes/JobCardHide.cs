@@ -93,6 +93,56 @@ namespace SBMS.Classes
                 accountId > 0 ? (object)accountId : DBNull.Value, coId);
         }
 
+        // ── Job cards from full Sales Orders (SQL/Add_JobCardFullOrder.sql) ─────────────
+        /// <summary>Company switch: job cards may be raised from multi-line orders. Off when the column is absent.</summary>
+        public static bool FullOrderJobCards(SBMSEntities db, long coId)
+        {
+            try
+            {
+                return db.Database.SqlQuery<bool>(
+                    "SELECT JCFullOrder FROM dbo.CompanyMaster WHERE SBCACoID = @p0", coId).FirstOrDefault();
+            }
+            catch { return false; }
+        }
+
+        public static void SetFullOrderJobCards(SBMSEntities db, long coId, bool on)
+        {
+            db.Database.ExecuteSqlCommand(
+                "UPDATE dbo.CompanyMaster SET JCFullOrder = @p0 WHERE SBCACoID = @p1", on, coId);
+        }
+
+        /// <summary>Sage line id of the header line chosen at Create Job Card; null = not chosen.</summary>
+        public static long? HeaderLineId(SBMSEntities db, long coId, long jcId)
+        {
+            try
+            {
+                return db.Database.SqlQuery<long?>(
+                    "SELECT HeaderSBCALineID FROM dbo.JobCardsMaster WHERE JCID = @p0 AND CustomerID = @p1", jcId, coId)
+                    .FirstOrDefault();
+            }
+            catch { return null; }
+        }
+
+        public static void SetHeaderLineId(SBMSEntities db, long coId, long jcId, long sbcaLineId)
+        {
+            db.Database.ExecuteSqlCommand(
+                "UPDATE dbo.JobCardsMaster SET HeaderSBCALineID = @p0 WHERE JCID = @p1 AND CustomerID = @p2",
+                sbcaLineId, jcId, coId);
+        }
+
+        /// <summary>
+        /// The Sage line id of the line that is the job itself (never a grid line, never draws
+        /// stock): the header line chosen at Create Job Card, else the first line from Sage
+        /// (job cards made before the choice existed). Null when the order has no Sage line.
+        /// </summary>
+        public static long? HeaderSbcaLineId(SBMSEntities db, long coId, long jcId, IEnumerable<long> sageLineIdsInOrder)
+        {
+            long? chosen = HeaderLineId(db, coId, jcId);
+            if (chosen.HasValue) return chosen;
+            long first = sageLineIdsInOrder.FirstOrDefault(x => x != 0);
+            return first != 0 ? first : (long?)null;
+        }
+
         // ── What has already gone to Sage for this order ────────────────────────────────
         /// <summary>Units of this item already adjusted out of Sage for this order.</summary>
         public static decimal AdjustedQty(SBMSEntities db, long coId, long docId, long itemId)

@@ -159,6 +159,12 @@ namespace SBMS
                 PopMessage("Invalid Sequence Number, unable to continue");
                 return;
             }
+            // PSName is varchar(50): a longer name crashed the save (DbEntityValidationException).
+            if (txtprocess.Text.Replace("'", "''").Length > 50)
+            {
+                PopMessage("The process name is too long: 50 characters at most.");
+                return;
+            }
             using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
             {
                 if (prodid > 0)

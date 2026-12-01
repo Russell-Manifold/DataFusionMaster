@@ -65,6 +65,7 @@
                                     <h6>Sales Order Details: <asp:Label ID="lblDocNum" runat="server" Text=""></asp:Label>&nbsp;<asp:Label ID="lblSOStatus" runat="server" Text=""></asp:Label></h6>
                                     <asp:Label ID="lblMissingSage" runat="server" Visible="false" ForeColor="Red" Font-Bold="true" style="display:block; margin:.3em 0 .6em 0"></asp:Label>
                                     <asp:Label ID="lblConsignNote" runat="server" Visible="false" style="display:block; margin:.3em 0 .6em 0; background:#eef5fb; border-left:3px solid #4282C1; padding:.4em .8em; font-size:.9em"></asp:Label>
+                                    <asp:Label ID="lblJcChanged" runat="server" Visible="false" style="display:block; margin:.3em 0 .6em 0; background:#fdf3e7; border-left:3px solid #e07b00; padding:.4em .8em; font-size:.9em"></asp:Label>
                                     <asp:Label ID="lblDocID" runat="server" Text="" style="display:none"></asp:Label>
                                 </td>
                             </tr>
@@ -95,12 +96,24 @@
                             <tr>
                                 <td>Sales Rep</td>
                                 <td style="padding-top: 2px"><asp:TextBox ID="txtRep" runat="server" style="width:95%" ReadOnly="true"></asp:TextBox></td>
-                                <td></td>
-                                <td style="padding-top: 2px"><asp:TextBox ID="txtAddress4" runat="server" style="width:95%" ReadOnly="true"></asp:TextBox></td>
+                                <td>Delivery By</td>
+                                <td style="padding-top: 2px"><asp:TextBox ID="txtDeliveryBy" runat="server" ReadOnly="true"></asp:TextBox><asp:LinkButton ID="lbtnWaybill" runat="server" Visible="false" CssClass="buttonRed icon fa-plus" ToolTip="Courier waybill number for the current delivery" OnClick="lbtnWaybill_Click"></asp:LinkButton></td>
                                 <td>Status</td>
                                 <td style="padding-top: 2px"><asp:Label ID="lblStatus" runat="server" Text="" ReadOnly="true"></asp:Label></td>
                            </tr>
-                            </table> 
+                            </table>
+                        <%-- Courier waybill for the order's latest delivery (picking slip), saved as that delivery's POD number (shown on Deliveries). --%>
+                        <asp:Panel ID="pnlWaybill" runat="server" Visible="false" style="text-align:center">
+                            <div style="display:inline-block; text-align:left; border:solid 1px rgba(0,0,0,0.25); border-radius:4px; padding:0.75em 1.25em; margin-top:.5em">
+                                <asp:LinkButton ID="lbtnWaybillClose" runat="server" CssClass="fa fa-times" style="float:right; margin-left:1.5em" ToolTip="Close" OnClick="lbtnWaybillCancel_Click"></asp:LinkButton>
+                                <strong><asp:Label ID="lblWaybillSlip" runat="server"></asp:Label></strong><br />
+                                Waybill no <asp:TextBox ID="txtWaybill" runat="server" MaxLength="30" style="display:inline-block; width:12em"></asp:TextBox>
+                                &nbsp; Comment <asp:TextBox ID="txtWaybillComment" runat="server" MaxLength="500" style="display:inline-block; width:28em"></asp:TextBox>
+                                <asp:LinkButton ID="lbtnWaybillSave" runat="server" class="buttonC icon fa-save" OnClick="lbtnWaybillSave_Click">&nbsp;Save</asp:LinkButton>
+                                <asp:LinkButton ID="lbtnWaybillCancel" runat="server" class="buttonC" OnClick="lbtnWaybillCancel_Click">Cancel</asp:LinkButton>
+                                <br /><asp:Label ID="lblWaybillMsg" runat="server" ForeColor="#900000"></asp:Label>
+                            </div>
+                        </asp:Panel>
                         <hr />
                         </div>
                     <div class="1u 12u$(medium)">&nbsp;</div>
@@ -137,7 +150,9 @@
                               added lines, the job price on the order's service line (editable until posted), margin. --%>
                          <asp:Panel ID="PnlJobCost" runat="server" Visible="false" style="float:left; margin:1em 0 0 1.5em; max-width:46%; font-size:0.8em; border:1px solid #4282C1; border-radius:.4em; padding:.5em .8em; text-align:left">
                              <b>Job card <asp:Label ID="lblJcCostNum" runat="server" Text=""></asp:Label> - costing and selling rates</b>
-                             <asp:GridView ID="GridJcCost" runat="server" AutoGenerateColumns="false" CssClass="gridview" style="margin-top:.4em; font-size:1em" EmptyDataText="No materials drawn on the job card.">
+                             <%-- About 5 rows high; longer jobs scroll inside the box. --%>
+                             <div style="max-height:230px; overflow-y:auto; margin-top:.4em">
+                             <asp:GridView ID="GridJcCost" runat="server" AutoGenerateColumns="false" CssClass="gridview" style="font-size:1em" EmptyDataText="No materials drawn on the job card.">
                                  <HeaderStyle CssClass="gridViewHeader" />
                                  <RowStyle CssClass="gridViewRow" />
                                  <Columns>
@@ -149,9 +164,10 @@
                                      <asp:BoundField HeaderText="Sell rate" DataField="SellRate" DataFormatString="{0:N2}" ItemStyle-HorizontalAlign="Right" />
                                  </Columns>
                              </asp:GridView>
+                             </div>
                              <table style="margin-top:.4em; width:100%">
-                                 <tr><td>Materials cost (added lines)</td><td style="text-align:right"><asp:Label ID="lblJcMatCost" runat="server" Text=""></asp:Label></td></tr>
-                                 <tr><td>Job price excl VAT, for <asp:Label ID="lblJcQty" runat="server" Text=""></asp:Label> x</td>
+                                 <tr><td><asp:Label ID="lblJcMatCap" runat="server" Text="Materials cost (added lines)"></asp:Label></td><td style="text-align:right"><asp:Label ID="lblJcMatCost" runat="server" Text=""></asp:Label></td></tr>
+                                 <tr><td><asp:Label ID="lblJcPriceCap" runat="server" Text="Job price excl VAT, for"></asp:Label> <asp:Label ID="lblJcQty" runat="server" Text=""></asp:Label></td>
                                      <td style="text-align:right; white-space:nowrap"><asp:TextBox ID="txtJobPrice" runat="server" Width="110px" style="text-align:right; display:inline-block"></asp:TextBox>
                                          <asp:LinkButton ID="lbtnJobPriceSave" runat="server" OnClick="lbtnJobPriceSave_Click" CssClass="buttonSage icon fa-save" style="margin-left:.4em" ToolTip="Save this price onto the order's job line. It is sent to Sage when you click Update Sage SO." OnClientClick="return confirm('Change the job price on this order? It is sent to Sage when you click Update Sage SO.');"> Save price</asp:LinkButton></td></tr>
                                  <tr><td>Margin at this price</td><td style="text-align:right"><asp:Label ID="lblJcMargin" runat="server" Text=""></asp:Label></td></tr>
@@ -223,6 +239,10 @@
                             </div>
                             <div class="PopupBody">
                              <div id="pnlJCref" runat="server">
+                                <div id="divJcHeader" runat="server" visible="false">
+                                    <h5>Job card header line</h5>
+                                    <asp:DropDownList ID="DDJcHeader" runat="server" Width="320px" ToolTip="The order's Service line that is the job itself. It heads the job card; every other order line comes onto the job card."></asp:DropDownList><br /><br />
+                                </div>
                                 <h5>Enter Internal Job Card Reference</h5>
                                 <asp:TextBox ID="txtMsgBody" runat="server" style="text-align:center" ></asp:TextBox><br /><br />
                                  <asp:LinkButton ID="lbtnAutoCreate" runat="server" OnClick="lbtnAutoCreate_Click" CssClass="fa fa-plus-circle buttonRed">Auto-create a Number</asp:LinkButton>

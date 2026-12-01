@@ -107,11 +107,8 @@ namespace SBMS
             {
                 string findstr = txtfind.Text.ToString().ToLower();
                 IQueryable<GetAllActiveJobCards_Result> jobs;
-                try
-                {
-                    duedt = Convert.ToDateTime(txtDueDt.Text);
-                }
-                catch { }
+                DateTime parsedDue;
+                if (DateTime.TryParse(txtDueDt.Text, out parsedDue)) duedt = parsedDue;   // blank = no due date filter (was a thrown + swallowed exception per column)
                 if (duedt != Convert.ToDateTime("01 Jan 1900"))
                 {
                     jobs = _db.GetAllActiveJobCards(Coid).Where(j => j.JCWSID == stationId && j.DueDelDate <= duedt).AsQueryable();
@@ -374,7 +371,7 @@ namespace SBMS
         {
             if (CurrentUser != null)
             {
-                Response.Redirect("~/JobTracking.aspx?user=" + CurrentUser.UserGuiD, false);
+                Response.Redirect("~/JobCards.aspx?user=" + CurrentUser.UserGuiD, false);
             }
             else
             {

@@ -56,13 +56,7 @@ namespace SBMS
                         if (u != null) who = $" [CoID:{u.CoID} {u.UserEmail ?? u.LoginName}]";
                     }
                     catch { }
-                    string detail = "";
-                    var ev = (ex as System.Data.Entity.Validation.DbEntityValidationException)
-                          ?? (ex.InnerException as System.Data.Entity.Validation.DbEntityValidationException);
-                    if (ev != null)
-                        foreach (var en in ev.EntityValidationErrors)
-                            foreach (var ve in en.ValidationErrors)
-                                detail += $" [{en.Entry.Entity.GetType().Name}.{ve.PropertyName}: {ve.ErrorMessage}]";
+                    string detail = ValidationDetail(ex);
                     // Tampered postbacks (vulnerability scanners, stale pages) are rejected by
                     // ASP.NET event validation. One line each, no stack - a scan on 2026-10-19
                     // wrote 19,000 of these with full traces and made the log 70 MB.
@@ -81,7 +75,7 @@ namespace SBMS
                         new SBMS.Classes.ApiUrlCall().LogErrorToFile(
                             (clientGone ? "CLIENT DISCONNECTED mid-post on " : "INVALID VIEWSTATE on ") + url + who + ip);
                     }
-                    else
+                    else if (HttpContext.Current?.Items["ErrorLogged"] == null)   // async postback handler already wrote it
                     new SBMS.Classes.ApiUrlCall().LogErrorToFile(
                         "UNHANDLED on " + url + who + ip + detail + " - " + ex.ToString());
                 }
@@ -111,6 +105,19 @@ namespace SBMS
                 }
                 HttpContext.Current.ApplicationInstance.CompleteRequest();
             }
+        }
+
+        // EF validation failures name the field and rule only here - the stack trace does not.
+        private static string ValidationDetail(Exception ex)
+        {
+            string detail = "";
+            var ev = (ex as System.Data.Entity.Validation.DbEntityValidationException)
+                  ?? (ex.InnerException as System.Data.Entity.Validation.DbEntityValidationException);
+            if (ev != null)
+                foreach (var en in ev.EntityValidationErrors)
+                    foreach (var ve in en.ValidationErrors)
+                        detail += $" [{en.Entry.Entity.GetType().Name}.{ve.PropertyName}: {ve.ErrorMessage}]";
+            return detail;
         }
 
         protected void Session_End(object sender, EventArgs e)
@@ -158,10 +165,15 @@ namespace SBMS
                         {
                             Exception pex = ctx.Server.GetLastError();
                             if (pex == null) return;
+                            // Dropped connection / stale or tampered post: Application_Error writes its one line.
+                            var pin = pex.InnerException ?? pex;
+                            if (pin is System.Web.UI.ViewStateException
+                                || (pin is ArgumentException && pin.Message.StartsWith("Invalid postback or callback argument"))) return;
+                            ctx.Items["ErrorLogged"] = true;   // Application_Error must not write the same stack again
                             string who = "";
                             try { if (ctx.Session?["UserDetails"] is UserDetails u) who = $" [CoID:{u.CoID} {u.UserEmail ?? u.LoginName}]"; } catch { }
                             string ip = " ip:" + (ctx.Request.Headers["CF-Connecting-IP"] ?? ctx.Request.UserHostAddress ?? "?");
-                            new SBMS.Classes.ApiUrlCall().LogErrorToFile("UNHANDLED in async postback on " + ctx.Request.RawUrl + who + ip + " - " + pex.ToString());
+                            new SBMS.Classes.ApiUrlCall().LogErrorToFile("UNHANDLED in async postback on " + ctx.Request.RawUrl + who + ip + ValidationDetail(pex) + " - " + pex.ToString());
                         }
                         catch { }
                     };

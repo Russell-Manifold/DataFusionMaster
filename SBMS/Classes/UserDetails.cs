@@ -67,7 +67,10 @@ namespace SBMS.Classes
         public bool UseConsignment { get; set; }
         public string LoggedInSessionID { get; set; }
         public bool UsePacks { get; set; }
+        /// <summary>Access ends at this moment: the paid-up date (CompanyMaster.UseEndDate) plus GraceDays.</summary>
         public DateTime ExpiryDate { get; set; }
+        /// <summary>Days access carries on after UseEndDate while a payment is outstanding or not yet recorded.</summary>
+        public const int GraceDays = 7;
 
         public bool ShowManfCosts { get; set; }
 

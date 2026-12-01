@@ -42,6 +42,42 @@ namespace SBMS.Classes
             AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate
         };
 
+        // Every Sage call (GET and POST) goes through this. One taking over 20 seconds, or a 429 (Sage
+        // then blocks this server's IP for an hour - every company slows), is written to the error log
+        // so a "Data Fusion is slow" report can be traced to Sage. The logged URL carries CompanyID;
+        // the API key is stripped. Timeouts were already logged by the callers.
+        private sealed class SageTimingHandler : DelegatingHandler
+        {
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, System.Threading.CancellationToken cancellationToken)
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                HttpResponseMessage response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                sw.Stop();
+                if (sw.ElapsedMilliseconds > 20000 || (int)response.StatusCode == 429)
+                {
+                    try { new ApiUrlCall().LogErrorToFile($"Sage {request.Method} {(int)response.StatusCode} took {sw.Elapsed.TotalSeconds:0.0}s | {StripApiKey(request.RequestUri?.ToString())}"); }
+                    catch { }
+                }
+                // URL shape: /api/2.0.0/{Area}/{GET|Save}[/id]?...&CompanyID=n (Company/GET has no CompanyID and is skipped)
+                int status = (int)response.StatusCode;
+                string[] seg = request.RequestUri.AbsolutePath.Split('/');
+                if ((status == 403 || response.IsSuccessStatusCode) && seg.Length > 4
+                    && long.TryParse(HttpUtility.ParseQueryString(request.RequestUri.Query)["CompanyID"], out long coId))
+                    NoteSageAccess(coId, seg[3], status != 403);
+                return response;
+            }
+        }
+        private static readonly HttpMessageHandler SharedTimingHandler = new SageTimingHandler { InnerHandler = SharedHandler };
+
+        // Per company, each Sage area (Item, SalesOrder, TaxInvoice...): true = Sage answered, false = 403
+        // "This user is not authorised to use this method". The dashboard lists the refused areas plus the ones
+        // not called yet, so the customer fixes their Sage user rights in one go. In memory: resets on recycle.
+        // shortcut: one flag per area, so "can view, cannot save" clears on the next good read; the saving page shows Sage's error anyway.
+        public static readonly ConcurrentDictionary<long, ConcurrentDictionary<string, bool>> SageAccess = new ConcurrentDictionary<long, ConcurrentDictionary<string, bool>>();
+
+        private static void NoteSageAccess(long coId, string area, bool ok) =>
+            SageAccess.GetOrAdd(coId, _ => new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase))[area] = ok;
+
         static ApiUrlCall()
         {
             // Pooling alone is not enough. The pool is capped per endpoint, and the .NET
@@ -67,7 +103,7 @@ namespace SBMS.Classes
         /// <summary>A pooled HttpClient. Safe to dispose - the shared handler survives.</summary>
         private static HttpClient NewPooledClient()
         {
-            return new HttpClient(SharedHandler, disposeHandler: false);
+            return new HttpClient(SharedTimingHandler, disposeHandler: false);
         }
 
         /// <summary>
@@ -109,25 +145,25 @@ namespace SBMS.Classes
         //public SBMSEntities(string connectionString) : base(connectionString) { }
 
         //  for demo version data
-      //public static string dbName = $"MyDataFusionDemo2";
+      Public static string dbName = $"MyDataFusionDemo2";
        // LIVE data
       /// <summary>
       public static string dbName = $"MyDataFusion";
       /// </summary>
 
-        //public static string constr = $"Data Source=100.106.25.66;Initial Catalog={dbName};Persist Security Info=True;User ID=sa;Password=M@nif0LD";
-        public static string constr = $"Data Source=SYNCFLO-DESKTOP\\SYNCFLOSQL;Initial Catalog={dbName};Persist Security Info=True;User ID=sa;Password=M@nif0LD";
+        public static string constr = $"Data Source=100.106.25.66;Initial Catalog={dbName};Persist Security Info=True;User ID=sa;Password=M@nif0LD";
+        //public static string constr = $"Data Source=SYNCFLO-DESKTOP\\SYNCFLOSQL;Initial Catalog={dbName};Persist Security Info=True;User ID=sa;Password=M@nif0LD";
         //public static string constr = $"Data Source=RUSSELL-DELL\\DELLSQL;Initial Catalog={dbName};Persist Security Info=True;User ID=sa;Password=M@nif0LD";
         public static string constrP = $"Data Source=RHYOLITEHEXAGON\\MANIFOLDSQL;Initial Catalog={dbName};Persist Security Info=True;User ID=sa;Password=M@nif0LD";
               
         static DateTime CustDT = Convert.ToDateTime("01 Jan 2015"), SuppDT = Convert.ToDateTime("01 Jan 2015"), ItemDT = Convert.ToDateTime("01 Jan 2015"), PODT = Convert.ToDateTime("01 Jan 2015"), InvoiceDT = Convert.ToDateTime("01 Jan 2015"), CNoteDT = Convert.ToDateTime("01 Jan 2015");
         static DateTime SuppInvDT = Convert.ToDateTime("01 Jan 2015"), SuppRetDT = Convert.ToDateTime("01 Jan 2015"), JrnlDT = Convert.ToDateTime("01 Jan 2015"), QuoteDT = Convert.ToDateTime("01 Jan 2015"), SOrdDT = Convert.ToDateTime("01 Jan 2015"), GLegDT = Convert.ToDateTime("01 Jan 2015");
 
-      public static string sageurl = "https://accounting.sageone.co.za/api/2.0.0/";
-      public static string APIKey = "5850E392-0FE8-43B4-9EEB-18D2B28B115C";
+      //public static string sageurl = "https://accounting.sageone.co.za/api/2.0.0/";
+      //public static string APIKey = "5850E392-0FE8-43B4-9EEB-18D2B28B115C";
         
-      //public static string sageurl = "https://resellers.accounting.sageone.co.za/api/2.0.0/";
-      //public static string APIKey = "2B7B61BA-41B8-4212-B2A2-77B8734BA688";
+      public static string sageurl = "https://resellers.accounting.sageone.co.za/api/2.0.0/";
+      public static string APIKey = "2B7B61BA-41B8-4212-B2A2-77B8734BA688";
 
         // Syncflo SBCA profile - SANDBOX KEY
         //public static string APIKey = "934D4C3F-FF4D-4311-9380-F21ACB54DCBB";
@@ -185,6 +221,9 @@ namespace SBMS.Classes
                             ["reason"] = response.ReasonPhrase,
                             ["message"] = errorContent
                         };
+                        // Refused login is the customer's to fix; pages only show an alert, so leave a trace for support.
+                        if ((int)response.StatusCode == 401 || (int)response.StatusCode == 403)
+                            LogErrorToFile($"CoID:{userDetails?.CoID} Sage refused login ({(int)response.StatusCode}) | {StripApiKey(requestUrl)}");
                         //Debug.WriteLine($"Request failed: {response.StatusCode} - {await response.Content.ReadAsStringAsync()}");
                     }
                 }
@@ -345,6 +384,8 @@ namespace SBMS.Classes
             try
             {
                 var response = await client.ExecuteAsync(requ);
+                // Success only: nothing re-polls a save, so a refusal would stick; the saving page shows Sage's error itself.
+                if (response.IsSuccessful) NoteSageAccess(Userdetails.CoID, DocType, true);
 
                 // Successful + valid JSON
                 if (response.IsSuccessful && !string.IsNullOrWhiteSpace(response.Content))
@@ -1079,9 +1120,14 @@ namespace SBMS.Classes
                  .ToList();
                 var compDocIds = new HashSet<long>(CompList);
 
+                // Once a company has synced POs, ask for invoiced ones too (only those changed since the
+                // last sync) so a PO invoiced in Sage gets its status closed here - the old filter left it
+                // "Pending" for ever. The very first sync still skips them: a year of invoiced POs, none held yet.
+                bool includeInvoiced = LastItmCall != null && LastItmCall.LastPODate != null;
+
                 do
                     {
-                      string requestUrl = sageurl + "PurchaseOrder/GET?apikey={" + APIKey + "}&CompanyID=" + Userdetails.CoID + "&$skip=" + skipQty + FiltDate(PODT.ToString()) + " and Status ne 'Invoiced')&includeDetail=true&includeSupplierDetails=false";
+                      string requestUrl = sageurl + "PurchaseOrder/GET?apikey={" + APIKey + "}&CompanyID=" + Userdetails.CoID + "&$skip=" + skipQty + FiltDate(PODT.ToString()) + (includeInvoiced ? ")" : " and Status ne 'Invoiced')") + "&includeDetail=true&includeSupplierDetails=false";
                     try
                     {
                         parsedJSON = await ApiCallAsync(requestUrl, Userdetails);
@@ -1119,6 +1165,27 @@ namespace SBMS.Classes
                             foreach (var item in items)
                             {
                                 long thisdocid = Convert.ToInt64(item["ID"].ToString());
+
+                                // Invoiced PO: only close the status of one we already hold. One we've never
+                                // seen was never open here, so it isn't added; its lines aren't reloaded.
+                                if (string.Equals(item["Status"]?.ToString(), "Invoiced", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    var held = _db.DocHeaders.FirstOrDefault(x => x.DocID == thisdocid && x.CompanyID == Userdetails.CoID && x.DocType == 1);
+                                    if (held != null && held.Status != "Invoiced")
+                                    {
+                                        held.Status = "Invoiced";
+                                        try
+                                        {
+                                            _db.SaveChanges();
+                                        }
+                                        catch (Exception ex)
+                                        {
+                                            LogErrorToFile($"CoID: {Userdetails.CoID} + LoadPurchaseOrders: could not mark PO {item["DocumentNumber"]} invoiced: {ex.Message}");
+                                        }
+                                    }
+                                    continue;
+                                }
+
                                 if (item["Lines"] != null)
                                 {
                                     List<DocumentLine> myObjects = JsonConvert.DeserializeObject<List<DocumentLine>>(item["Lines"].ToString());
@@ -2043,8 +2110,8 @@ namespace SBMS.Classes
                 long co = Userdetails.CoID;
                 // Physical table names (EDMX storage model): BOMLines, WorksOrderRMLines, KitLines,
                 // ItemTransaction, ItemStoreLinkMaster.
-                int bom = _db.Database.ExecuteSqlCommand("UPDATE BOMLines SET ItemID = @p0 WHERE ItemID = @p1", newId, oldId);
-                int wo  = _db.Database.ExecuteSqlCommand("UPDATE WorksOrderRMLines SET SelectionId = @p0 WHERE SelectionId = @p1", newId, oldId);
+                int bom = _db.Database.ExecuteSqlCommand("UPDATE BOMLines SET ItemID = @p0 WHERE ItemID = @p1 AND CompanyID = @p2", newId, oldId, co);
+                int wo  = _db.Database.ExecuteSqlCommand("UPDATE WorksOrderRMLines SET SelectionId = @p0 WHERE SelectionId = @p1 AND CompanyID = @p2", newId, oldId, co);
                 int led = _db.Database.ExecuteSqlCommand("UPDATE ItemTransaction SET ItemID = @p0 WHERE ItemID = @p1 AND CompanyID = @p2", newId, oldId, co);
                 // Store links are unique per (company, item, store): drop the old link where the new item
                 // already has that store, then move the rest.
@@ -2052,9 +2119,21 @@ namespace SBMS.Classes
                     "DELETE s FROM ItemStoreLinkMaster s WHERE s.CompanyID = @p2 AND s.ItemID = @p1 " +
                     "AND EXISTS (SELECT 1 FROM ItemStoreLinkMaster n WHERE n.CompanyID = @p2 AND n.ItemID = @p0 AND n.StoreID = s.StoreID)", newId, oldId, co);
                 int stl = _db.Database.ExecuteSqlCommand("UPDATE ItemStoreLinkMaster SET ItemID = @p0 WHERE ItemID = @p1 AND CompanyID = @p2", newId, oldId, co);
-                int kit = _db.Database.ExecuteSqlCommand("UPDATE KitLines SET ItemID = @p0 WHERE ItemID = @p1", newId, oldId);
+                int kit = _db.Database.ExecuteSqlCommand("UPDATE KitLines SET ItemID = @p0 WHERE ItemID = @p1 AND CompanyID = @p2", newId, oldId, co);
+                // Every other table holding the item ID (BOM/kit finished good, WO finished goods, documents,
+                // picking slips, job cards, barcodes, lots, counts). Each on its own so one failure can't stop the rest.
+                int oth = 0;
+                foreach (string tc in new[] { "BOMHeader.FGID", "KitHeader.FGID", "WorksOrderLines.SelectionId", "DocLines.SelectionId",
+                                              "PickSlipLines.SelectionId", "JobCardLines.SelectionId", "ItemBarCodeLink.ItemID",
+                                              "LotTrackingMaster.ItemId", "StockCountLines.ItemID", "BundlesLines.ItemID",
+                                              "ProdPlanLines.SelectionId", "ForCastLines.SelectionId", "ReceivingOutstanding.SelectionId" })
+                {
+                    string[] tcol = tc.Split('.');
+                    try { oth += _db.Database.ExecuteSqlCommand($"UPDATE {tcol[0]} SET {tcol[1]} = @p0 WHERE {tcol[1]} = @p1 AND CompanyID = @p2", newId, oldId, co); }
+                    catch (Exception ex) { LogErrorToFile($"CoID:{co} item {oldItem.Code} renumber {oldId} -> {newId}: {tcol[0]} not moved - {ex.Message}"); }
+                }
                 oldItem.Active = false;
-                LogErrorToFile($"CoID:{co} item {oldItem.Code} renumbered in Sage: {oldId} -> {newId}. Moved BOM lines {bom}, WO lines {wo}, ledger {led}, store links {stl}, kit lines {kit}; old row set inactive");
+                LogErrorToFile($"CoID:{co} item {oldItem.Code} renumbered in Sage: {oldId} -> {newId}. Moved BOM lines {bom}, WO lines {wo}, ledger {led}, store links {stl}, kit lines {kit}, other lines {oth}; old row set inactive");
             }
             catch (Exception ex)
             {
@@ -2313,8 +2392,7 @@ namespace SBMS.Classes
                         {
                             // 200 with a bare "null": the record does not exist in this Sage company.
                             // Was logged as a JSON parse error and read as a connection problem (Home Seald, Oct/Nov 2026).
-                            LastNotFound = true;
-                            LogErrorToFile($"ApiCallNA: Sage has no such record in this company (deleted or renumbered) - URL: {requestUrl}");
+                            LastNotFound = true;   // handled by the caller - not logged
                         }
                         else if (!string.IsNullOrWhiteSpace(content))
                         {
@@ -2323,16 +2401,16 @@ namespace SBMS.Classes
                     }
                     else
                     {
-                        LogErrorToFile($"ApiCallNA request failed: {response.StatusCode} - {response.Content.ReadAsStringAsync().Result} - URL: {requestUrl}");
+                        LogErrorToFile($"ApiCallNA request failed: {response.StatusCode} - {response.Content.ReadAsStringAsync().Result} - URL: {StripApiKey(requestUrl)}");
                     }
                 }
                 catch (TimeoutException ex)
                 {
-                    LogErrorToFile($"ApiCallNA timeout: {ex.Message} - URL: {requestUrl}");
+                    LogErrorToFile($"ApiCallNA timeout: {ex.Message} - URL: {StripApiKey(requestUrl)}");
                 }
                 catch (Exception ex)
                 {
-                    LogErrorToFile($"ApiCallNA error: {ex.Message} - URL: {requestUrl}");
+                    LogErrorToFile($"ApiCallNA error: {ex.Message} - URL: {StripApiKey(requestUrl)}");
                 }
 
                 return parsedJSON;
@@ -2358,6 +2436,7 @@ namespace SBMS.Classes
             try
             {
                 var response = client.Execute(requ); // Synchronous execution
+                if (response.IsSuccessful) NoteSageAccess(Userdetails.CoID, DocType, true);   // success only, as in APIPostDocumentAsync
                 if (response.IsSuccessful && !string.IsNullOrWhiteSpace(response.Content))
                 {
                     parsedJSON = JObject.Parse(response.Content);
@@ -2768,6 +2847,9 @@ namespace SBMS.Classes
                 // one place that re-checks and clears the mark if the order comes back.
                 var dhKnown = _db.DocHeaders.FirstOrDefault(x => x.CompanyID == Userdetails.CoID && x.DocID == soid);
                 if (dhKnown != null && dhKnown.MissingInSage != null) return "notfound";
+                // Already updated to Sage (SalesOrder.PostOrder sets Active = false): Sage saved the lines as new
+                // lines, and pulling them back would replace the picked lines here with unpicked copies (Pick Qty 0).
+                if (dhKnown != null && dhKnown.Active == false) return "posted";
 
                 // get latest doclines
                 string requestUrl = sageurl + "SalesOrder/GET/" + soid + "?includeDetail={True}&includeCustomerDetails={True}&apikey={" + APIKey + "}&CompanyID=" + Userdetails.CoID;
@@ -2793,7 +2875,9 @@ namespace SBMS.Classes
                     string why = outcome == "error" ? parsedJSON["error"].ToString()
                                : outcome == "notfound" ? "empty body - Sage has no such order for this company"
                                : "no Lines array, keys: " + string.Join(",", parsedJSON.Properties().Select(pr => pr.Name));
-                    LogErrorToFile($"CoID: {Userdetails.CoID} LoadSOLines {soid}: no lines returned - {why}");
+                    // Logged only when Sage answered with an unexpected shape. Not-found is marked below;
+                    // Sage errors are Sage's side (slow calls / 429s are logged by SageTimingHandler).
+                    if (outcome == "nolines") LogErrorToFile($"CoID: {Userdetails.CoID} LoadSOLines {soid}: no lines returned - {why}");
                     // Mark it now so the next caller (page open, sync loop) stops at the check above.
                     if (outcome == "notfound" && dhKnown != null) { dhKnown.MissingInSage = DateTime.Now; try { _db.SaveChanges(); } catch { } }
                     return outcome;
@@ -2936,17 +3020,14 @@ namespace SBMS.Classes
                     int marked = 0, restored = 0, errors = 0, consecutiveErrors = 0;
                     foreach (long docId in open)
                     {
-                        if (ct.IsCancellationRequested) { LogErrorToFile($"CoID:{coId} SO reconcile stopped by app shutdown - nothing saved, will run again next visit"); return; }
+                        if (ct.IsCancellationRequested) return;   // app shutdown - runs again next visit
                         string url = sageurl + "SalesOrder/GET/" + docId + "?apikey={" + APIKey + "}&CompanyID=" + coId;
                         JObject r = await ApiCallAsync(url, Userdetails);
                         if (r["error"] != null)
                         {
                             errors++;
                             if (++consecutiveErrors >= 3)
-                            {
-                                LogErrorToFile($"CoID:{coId} SO reconcile aborted after {errors} Sage errors - nothing marked, will retry next visit: {r["error"]}");
-                                return;                                        // LastSOReconcile not set -> runs again
-                            }
+                                return;   // Sage trouble: LastSOReconcile not set -> runs again next visit
                         }
                         else
                         {
@@ -2959,7 +3040,7 @@ namespace SBMS.Classes
                             }
                         }
                         // ~50 calls/min: leaves room for users' own Sage calls under the 100/min company cap.
-                        try { await Task.Delay(1200, ct); } catch (OperationCanceledException) { LogErrorToFile($"CoID:{coId} SO reconcile stopped by app shutdown - nothing saved, will run again next visit"); return; }
+                        try { await Task.Delay(1200, ct); } catch (OperationCanceledException) { return; }   // app shutdown
                     }
                     log.LastSOReconcile = DateTime.Now;
                     log.LastSOReconcileDocID = open.Count > 0 ? open[open.Count - 1] : 0;
@@ -2984,7 +3065,7 @@ namespace SBMS.Classes
                     }
                     if (swept > 0) _db.SaveChanges();
 
-                    if (marked > 0 || restored > 0 || errors > 0 || swept > 0)
+                    if (swept > 0)   // only when orders were deleted - a record of what went
                         LogErrorToFile($"CoID:{coId} SO reconcile: {open.Count} of {allOpen.Count} open orders checked, {marked} not found in Sage (marked Missing in Sage), {restored} found again (mark cleared), {errors} skipped on Sage errors, {swept} missing 30+ days with no picking slip deleted");
                 }
             }
@@ -3389,37 +3470,23 @@ namespace SBMS.Classes
 
         public static async Task LoadInvoices(UserDetails Userdetails)
         {
-            CultureInfo cultureInfo = CultureInfo.CurrentCulture;
-            // Get the Calendar object for the specified culture
-            Calendar calendar = cultureInfo.Calendar;
-            int weekNumr = 0;
-
-            DateTime thisdt = Convert.ToDateTime("01 Jan 2000"), duedt = Convert.ToDateTime("01 Jan 2000");
+            DateTime thisdt = Convert.ToDateTime("01 Jan 2000");
             cTripleDES des = new cTripleDES(key, iv);
 
-            double skipQty = 0; int i = 0; float TotQty = 0; int RetQty = 0; int isinvfromquote = 0;
+            double skipQty = 0; int i = 0; float TotQty = 0; int RetQty = 0;
 
+            // Only invoices changed since this user's last pull. The stamp is written below as
+            // yyyy-MM-ddTHH:mm:ss.fff but was read back as dd/MM/yyyy, which never matched, so every
+            // open re-pulled every invoice since 2015 and Sales Order Tracking sat for minutes.
+            DateTime since = DateTime.Today.AddMonths(-1);
             DataSet MyDS = new DataSet();
             MyDS = GetSQLDataFromString("Select TOP (1) TaxInvoiceUpdate FROM DIUpdateLog WHERE CompanyID = " + Userdetails.CoID + " AND ProfileID = '" + Userdetails.UserGuiD + "'");
             if (MyDS.Tables[0].Rows.Count > 0)
             {
-                if (MyDS.Tables[0].Rows[0]["TaxInvoiceUpdate"].ToString() != "")
-                {
-                    try
-                    {
-                        InvoiceDT = DateTime.ParseExact(MyDS.Tables[0].Rows[0]["TaxInvoiceUpdate"].ToString(),"dd/MM/yyyy hh:mm:ss tt", CultureInfo.InvariantCulture);
-                        //InvoiceDT = Convert.ToDateTime(MyDS.Tables[0].Rows[0]["TaxInvoiceUpdate"].ToString(), CultureInfo.InvariantCulture);
-                    }
-                    catch { }
-                }
-                else
-                {
-                    try
-                    {
-                        InvoiceDT = Convert.ToDateTime(DateTime.Today.AddMonths(-1), CultureInfo.InvariantCulture);
-                    }
-                    catch { }
-                }
+                object stamp = MyDS.Tables[0].Rows[0]["TaxInvoiceUpdate"];
+                if (stamp is DateTime stampDt) since = stampDt;
+                else if (DateTime.TryParseExact(stamp?.ToString(), new[] { "yyyy-MM-ddTHH:mm:ss.fff", "dd/MM/yyyy hh:mm:ss tt" },
+                                                CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime parsed)) since = parsed;
             }
             else
             {
@@ -3432,6 +3499,7 @@ namespace SBMS.Classes
 
             MyDS.Tables.Clear();
             MyDS.Dispose();
+            string pullStarted = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture);
 
             string conString = constrP;
 #if DEBUG
@@ -3446,7 +3514,7 @@ namespace SBMS.Classes
                     do
                     {
                         //string requestUrl = sageurl + "TaxInvoice/GET?apikey={" + APIKey + "}&CompanyID=" + CoID + "&$skip=" + skipQty + "&$filter=Date gt datetime'" + stdate.ToString("yyyy-MM-dd") + "T11:59:59" + "'&includeDetail=true&includeCustomerDetails=true";
-                        string requestUrl = sageurl + "TaxInvoice/GET?apikey={" + APIKey + "}&CompanyID=" + Userdetails.CoID + "&$skip=" + skipQty + FiltDate(InvoiceDT.ToString()) + ")&includeDetail=true&includeCustomerDetails=true";
+                        string requestUrl = sageurl + "TaxInvoice/GET?apikey={" + APIKey + "}&CompanyID=" + Userdetails.CoID + "&$skip=" + skipQty + FiltDate(since.ToString()) + ")&includeDetail=true&includeCustomerDetails=true";
                         ApiUrlCall api = new ApiUrlCall();
                         JObject parsedJSON = await api.ApiCallAsync(requestUrl, Userdetails);
                         if (parsedJSON.Count > 0)
@@ -3455,7 +3523,6 @@ namespace SBMS.Classes
                             TotQty = Convert.ToInt32(parsedJSON["TotalResults"]);
                             RetQty = Convert.ToInt32(parsedJSON["ReturnedResults"]);
 
-                            string SalesRep = string.Empty; string Ref = string.Empty;
                             if (items != null)
                             {
                                 foreach (var item in items)
@@ -3465,303 +3532,53 @@ namespace SBMS.Classes
                                         thisdt = Convert.ToDateTime(item["Date"], CultureInfo.InvariantCulture);
                                     }
                                     catch { }
-                                    try
-                                    {
-                                        duedt = Convert.ToDateTime(item["DueDate"], CultureInfo.InvariantCulture);
-                                        weekNumr = calendar.GetWeekOfYear(Convert.ToDateTime(duedt.ToString()), CalendarWeekRule.FirstFourDayWeek, DayOfWeek.Monday);
-                                    }
-                                    catch { }
 
-                                    // get document discount
-                                    double DocDiscPerc = 0;
-                                    if (item["DiscountPercentage"].ToString().Length > 0)
-                                    {
-                                        try
-                                        {
-                                            DocDiscPerc = Convert.ToDouble(item["DiscountPercentage"].ToString(), CultureInfo.InvariantCulture);
-                                        }
-                                        catch { }
-                                    }
+                                    // Sales Order Tracking keeps only the invoice lines that came from a sales order
+                                    // (dbo.SOInvoiceLines). This used to copy every invoice line into DITransactionsTbl,
+                                    // scanning that whole table to delete each document first.
+                                    string invNumber = item["DocumentNumber"]?.ToString();
+                                    string fromdoc = item["FromDocument"]?.ToString() ?? "";
 
-                                    // delete all current lines for this document
                                     command.Connection = con;
-                                    command.CommandText = "Delete FROM DITransactionsTbl WHERE Number = '" + item["DocumentNumber"].ToString() + "' AND CoID = '" + Userdetails.CoID + "'";
+                                    command.Parameters.Clear();
+                                    command.CommandText = "DELETE FROM SOInvoiceLines WHERE CoID = @CoID AND InvNumber = @InvNumber";
+                                    command.Parameters.Add("@CoID", SqlDbType.BigInt).Value = Userdetails.CoID;
+                                    command.Parameters.Add("@InvNumber", SqlDbType.NVarChar, 50).Value = (object)invNumber ?? DBNull.Value;
                                     command.ExecuteNonQuery();
-                                    /////////////////////////
-                                    ///
-                                    // load invoice lines
-                                    if (item["Lines"] != null)
+
+                                    if (fromdoc != "" && invNumber != null && item["Lines"] != null)
                                     {
                                         List<DocumentLine> myObjects = JsonConvert.DeserializeObject<List<DocumentLine>>(item["Lines"].ToString());
                                         foreach (DocumentLine obj in myObjects)
                                         {
-                                            SalesRep = string.Empty;
-                                            if (item.ToString().Contains("SalesRepresentative"))
-                                            {
-                                                SalesRep = item["SalesRepresentative"]["Name"].ToString().Replace("'", "''");
-                                                if (constr.ToLower().Contains("demo"))
-                                                {
-                                                    SalesRep = SalesRep.Substring(0, 4) + "***";
-                                                }
-                                            }
-
-                                            if (item.ToString().Contains("Reference"))
-                                            {
-                                                if (item["Reference"] != null)
-                                                {
-                                                    Ref = item["Reference"].ToString().Replace("'", "''");
-                                                }
-                                            }
-                                            string Analis1 = string.Empty;
-
-                                            if (item.ToString().Contains("AnalysisCategoryId1"))
-                                            {
-
-                                                if (obj.AnalysisCategoryId1 != 0)
-                                                {
-                                                    Analis1 = obj.AnalysisCategoryId1.ToString();
-
-                                                }
-                                            }
-                                            string Analis2 = string.Empty;
-                                            if (item.ToString().Contains("AnalysisCategoryId2"))
-                                            {
-                                                if (obj.AnalysisCategoryId2 != 0)
-                                                {
-                                                    Analis2 = obj.AnalysisCategoryId2.ToString();
-                                                }
-                                            }
-                                            string Analis3 = string.Empty;
-                                            if (item.ToString().Contains("AnalysisCategoryId3"))
-                                            {
-                                                if (obj.AnalysisCategoryId3 != 0)
-                                                {
-                                                    Analis3 = obj.AnalysisCategoryId3.ToString();
-                                                }
-                                            }
-
-                                            string fromdoc = "";
-                                            if (item.ToString().Contains("FromDocument"))
-                                            {
-                                                fromdoc = item["FromDocument"].ToString();
-                                            }
-
-                                            string LineType = GetLineType(Convert.ToInt16(obj.LineType.ToString()));
-
-                                            // calculate financial; YE
-                                            string FYear = thisdt.AddYears(1).ToString("yyyy");
-                                            int MthNum = Convert.ToInt16(thisdt.ToString("MM"));
-                                            if (MthNum < 4)
-                                            {
-                                                FYear = thisdt.AddYears(1).AddMonths(-MthNum).ToString("yyyy");
-                                            }
-
-                                            string DocumentMsg = "";
-                                            if (item["Message"] != null)
-                                            {
-                                                DocumentMsg = item["Message"].ToString();
-                                            }
-
-                                            string LineMsg = "";
-                                            if (obj.Comments != null && obj.Comments.ToString() != "")
-                                            {
-                                                LineMsg = obj.Comments.ToString();
-                                            }
-
-                                            // calculate Nett_Line_Value based on if the document has a Document Discount
-                                            double LineValExVat = 0, Line_Nett_Value = 0, Line_Disc_From_Doc_Disc = 0;
-                                            if (DocDiscPerc > 0)
-                                            {
-                                                try
-                                                {
-                                                    LineValExVat = Convert.ToDouble(obj.Exclusive.ToString(), CultureInfo.InvariantCulture);
-                                                    Line_Disc_From_Doc_Disc = LineValExVat * DocDiscPerc;
-                                                    Line_Nett_Value = LineValExVat - Line_Disc_From_Doc_Disc;
-                                                }
-                                                catch { }
-                                            }
-                                            else
-                                            {
-                                                LineValExVat = Convert.ToDouble(obj.Exclusive.ToString(), CultureInfo.InvariantCulture);
-                                                Line_Nett_Value = LineValExVat;
-                                            }
-
-                                            // calculate line GP
-                                            double linecost = 0, linegp = 100;
-                                            if (item.ToString().Contains("UnitCost"))
-                                            {
-                                                if (obj.UnitCost > 0 && Line_Nett_Value > 0)
-                                                {
-                                                    linecost = (double)(obj.UnitCost * obj.Quantity);
-                                                    linegp = Math.Round((Line_Nett_Value - linecost) / Line_Nett_Value, 4) * 100;
-                                                }
-                                            }
-                                            string statusid = "99";
-                                            if (item["StatusId"] != null)
-                                            {
-                                                statusid = item["StatusId"].ToString();
-                                            }
-
-                                            string weeknumS = weekNumr.ToString();
-                                            if (weeknumS.ToString().Length == 1)
-                                            {
-                                                weeknumS = "0" + weeknumS;
-                                            }
-
-                                            string custname = string.Empty;
-                                            custname = item["CustomerName"]?.ToString().Replace("'", "''");
-                                            if (constr.ToLower().Contains("demo"))
-                                            {
-                                                if (custname.Length > 4)
-                                                {
-                                                    custname = custname.Substring(0, 4) + "***";
-                                                }
-                                            }
-
-                                            // Insert entries in database table
-                                            //command.CommandText = "INSERT INTO DITransactionsTbl (TransID, From_Document, Number,Type, Date, CustomerID, Customer_Name, Sales_Rep, Reference, Item,  Description, Quantity, Unit_Price_Excl, Discount, Exclusive, Tax, Total, Analysis_Category1, Analysis_Category2, Analysis_Category3,Line_Cost, Line_GP, Year_Month, Year, isConvertedQuote, LineTypeID, LineType, CoID, CoName, Year_Financial, DateDue, WeekNumber, DocumentMessage ,LineMessage, Doc_Discount_Perc, Nett_Line_Total, Doc_Discount_Amount, StatusID, Status, YearWeek, DeliveryAddress01, DeliveryAddress02, DeliveryAddress03, DeliveryAddress04, DeliveryAddress05 )" +
-                                            //" VALUES ('" + obj.ID + "'," +
-                                            //"'" + fromdoc + "', " +
-                                            //"'" + item["DocumentNumber"]?.ToString() + "', " +
-                                            //"'" + "Tax_Invoice" + "', " +
-                                            //"'" + thisdt.ToString("yyyy-MM-dd") + "', " +
-                                            //"'" + item["CustomerId"]?.ToString().Replace("'", "''") + "', " +
-                                            //"'" + custname + "', " +
-                                            //"'" + SalesRep + "', " +
-                                            // "'" + Ref + "', " +
-                                            //"'" + getitemcodefromid(obj.SelectionId.ToString()) + "', " +
-                                            //"'" + obj.Description.ToString().Replace("'", "''") ?? "" + "', " +
-                                            //"'" + obj.Quantity.ToString() + "', " +
-                                            //"'" + obj.UnitPriceExclusive.ToString() + "', " +
-                                            //"'" + obj.Discount.ToString() + "', " +
-                                            //"'" + obj.Exclusive.ToString() + "'," +
-                                            //"'" + obj.Tax.ToString() + "'," +
-                                            //"'" + obj.Total.ToString() + "'," +
-                                            //"'" + Analis1.Replace("'", "''") + "'," +
-                                            //"'" + Analis2.Replace("'", "''") + "'," +
-                                            //"'" + Analis3.Replace("'", "''") + "'," +
-                                            //"'" + linecost.ToString() + "'," +
-                                            //"'" + linegp.ToString() + "'," +
-                                            //"'" + thisdt.ToString("yyyy-MM") + "'," +
-                                            //"'" + thisdt.ToString("yyyy") + "'," +
-                                            //"'" + isinvfromquote + "'," +
-                                            //"" + Convert.ToInt16(obj.LineType.ToString()) + "," +
-                                            //"'" + LineType + "'," +
-                                            //"'" + Userdetails.CoID + "'," +
-                                            //"'" + "" + "'," +
-                                            //"'" + FYear + "'," +
-                                            //"'" + duedt.ToString("yyyy-MM-dd") + "', " +
-                                            //"'" + weekNumr + "'," +
-                                            //"'" + DocumentMsg.Replace("'", "''") + "'," +
-                                            //"'" + LineMsg.Replace("'", "''") + "'," +
-                                            //"'" + DocDiscPerc + "'," +
-                                            //"'" + Math.Round(Line_Nett_Value, 2) + "'," +
-                                            //"'" + Math.Round(Line_Disc_From_Doc_Disc, 2) + "'," +
-                                            //"'" + statusid + "'," +
-                                            //"'" + item["Status"].ToString() + "'," +
-                                            //"'" + duedt.ToString("yyyy") + weeknumS + "'," +
-                                            // "'" + item["DeliveryAddress01"]?.ToString().Replace("'", "''") + "'," +
-                                            //"'" + item["DeliveryAddress02"]?.ToString().Replace("'", "''") + "'," +
-                                            //"'" + item["DeliveryAddress03"]?.ToString().Replace("'", "''") + "'," +
-                                            //"'" + item["DeliveryAddress04"]?.ToString().Replace("'", "''") + "'," +
-                                            //"'" + item["DeliveryAddress05"]?.ToString().Replace("'", "''") + "')";
-                                            // 1.  SQL text (unchanged except for the parameter tokens)
-
                                             command.Parameters.Clear();
-
-                                            object DbString(string s) => string.IsNullOrWhiteSpace(s) ? DBNull.Value : (object)s;
-                                            object DbObj(object o) => o ?? DBNull.Value;
-                                           
-                                            command.CommandText = @"
-                                                    INSERT INTO DITransactionsTbl
-                                                    (
-                                                        TransID, From_Document, Number, Type, Date, CustomerID, Customer_Name,
-                                                        Sales_Rep, Reference, Item, Description, Quantity,
-                                                        Unit_Price_Excl, Discount, Exclusive, Tax, Total,
-                                                        Analysis_Category1, Analysis_Category2, Analysis_Category3,
-                                                        Line_Cost, Line_GP, Year_Month, Year, isConvertedQuote,
-                                                        LineTypeID, LineType, CoID, CoName, Year_Financial,
-                                                        DateDue, WeekNumber, DocumentMessage, LineMessage,
-                                                        Doc_Discount_Perc, Nett_Line_Total, Doc_Discount_Amount,
-                                                        StatusID, Status, YearWeek,
-                                                        DeliveryAddress01, DeliveryAddress02, DeliveryAddress03,
-                                                        DeliveryAddress04, DeliveryAddress05
-                                                    )
-                                                    VALUES
-                                                    (
-                                                        @TransID, @From_Document, @Number, @Type, @Date, @CustomerID, @Customer_Name,
-                                                        @Sales_Rep, @Reference, @Item, @Description, @Quantity,
-                                                        @Unit_Price_Excl, @Discount, @Exclusive, @Tax, @Total,
-                                                        @Analysis_Category1, @Analysis_Category2, @Analysis_Category3,
-                                                        @Line_Cost, @Line_GP, @Year_Month, @Year, @isConvertedQuote,
-                                                        @LineTypeID, @LineType, @CoID, @CoName, @Year_Financial,
-                                                        @DateDue, @WeekNumber, @DocumentMessage, @LineMessage,
-                                                        @Doc_Discount_Perc, @Nett_Line_Total, @Doc_Discount_Amount,
-                                                        @StatusID, @Status, @YearWeek,
-                                                        @DeliveryAddress01, @DeliveryAddress02, @DeliveryAddress03,
-                                                        @DeliveryAddress04, @DeliveryAddress05
-                                                    );";
-
-                                            command.Parameters.Add("@TransID", SqlDbType.BigInt).Value = DbObj(obj.ID);
-                                            command.Parameters.Add("@From_Document", SqlDbType.NVarChar, 50).Value = DbString(fromdoc);
-                                            command.Parameters.Add("@Number", SqlDbType.NVarChar, 50).Value = DbString(item["DocumentNumber"]?.ToString());
-                                            command.Parameters.Add("@Type", SqlDbType.NVarChar, 50).Value = "Tax_Invoice";
-                                            command.Parameters.Add("@Date", SqlDbType.Date).Value = thisdt.Date;
-                                            command.Parameters.Add("@CustomerID", SqlDbType.NVarChar, 50).Value = DbString(item["CustomerId"]?.ToString());
-                                            command.Parameters.Add("@Customer_Name", SqlDbType.NVarChar, 200).Value = DbString(custname);
-                                            command.Parameters.Add("@Sales_Rep", SqlDbType.NVarChar, 100).Value = DbString(SalesRep);
-                                            command.Parameters.Add("@Reference", SqlDbType.NVarChar, 100).Value = DbString(Ref);
-                                            command.Parameters.Add("@Item", SqlDbType.NVarChar, 100).Value = DbString(getitemcodefromid(obj.SelectionId.ToString()));
-                                            command.Parameters.Add("@Description", SqlDbType.NVarChar, -1).Value = DbString(obj.Description?.ToString());
-                                            command.Parameters.Add("@Quantity", SqlDbType.Decimal).Value = DbObj(obj.Quantity);
-                                            command.Parameters.Add("@Unit_Price_Excl", SqlDbType.Decimal).Value = DbObj(obj.UnitPriceExclusive);
-                                            command.Parameters.Add("@Discount", SqlDbType.Decimal).Value = DbObj(obj.Discount);
-                                            command.Parameters.Add("@Exclusive", SqlDbType.Decimal).Value = DbObj(obj.Exclusive);
-                                            command.Parameters.Add("@Tax", SqlDbType.Decimal).Value = DbObj(obj.Tax);
-                                            command.Parameters.Add("@Total", SqlDbType.Decimal).Value = DbObj(obj.Total);
-                                            command.Parameters.Add("@Analysis_Category1", SqlDbType.NVarChar, 100).Value = DbString(Analis1);
-                                            command.Parameters.Add("@Analysis_Category2", SqlDbType.NVarChar, 100).Value = DbString(Analis2);
-                                            command.Parameters.Add("@Analysis_Category3", SqlDbType.NVarChar, 100).Value = DbString(Analis3);
-                                            command.Parameters.Add("@Line_Cost", SqlDbType.Decimal).Value = DbObj(linecost);
-                                            command.Parameters.Add("@Line_GP", SqlDbType.Decimal).Value = DbObj(linegp);
-                                            command.Parameters.Add("@Year_Month", SqlDbType.NVarChar, 10).Value = thisdt.ToString("yyyy-MM");
-                                            command.Parameters.Add("@Year", SqlDbType.NVarChar, 4).Value = thisdt.ToString("yyyy");
-                                            command.Parameters.Add("@isConvertedQuote", SqlDbType.Bit).Value = isinvfromquote;
-                                            command.Parameters.Add("@LineTypeID", SqlDbType.SmallInt).Value = Convert.ToInt16(obj.LineType);
-                                            command.Parameters.Add("@LineType", SqlDbType.NVarChar, 50).Value = DbString(LineType);
-                                            command.Parameters.Add("@CoID", SqlDbType.NVarChar, 50).Value = DbObj(Userdetails.CoID);
-                                            command.Parameters.Add("@CoName", SqlDbType.NVarChar, 100).Value = DBNull.Value;
-                                            command.Parameters.Add("@Year_Financial", SqlDbType.NVarChar, 10).Value = DbString(FYear);
-                                            command.Parameters.Add("@DateDue", SqlDbType.Date).Value = duedt.Date;
-                                            command.Parameters.Add("@WeekNumber", SqlDbType.NVarChar, 10).Value = DbObj(weekNumr);
-                                            command.Parameters.Add("@DocumentMessage", SqlDbType.NVarChar, -1).Value = DbString(DocumentMsg);
-                                            command.Parameters.Add("@LineMessage", SqlDbType.NVarChar, -1).Value = DbString(LineMsg);
-                                            command.Parameters.Add("@Doc_Discount_Perc", SqlDbType.Decimal).Value = DbObj(DocDiscPerc);
-                                            command.Parameters.Add("@Nett_Line_Total", SqlDbType.Decimal).Value = Math.Round(Line_Nett_Value, 2);
-                                            command.Parameters.Add("@Doc_Discount_Amount", SqlDbType.Decimal).Value = Math.Round(Line_Disc_From_Doc_Disc, 2);
-                                            command.Parameters.Add("@StatusID", SqlDbType.Int).Value = DbObj(statusid);
-                                            command.Parameters.Add("@Status", SqlDbType.NVarChar, 50).Value = DbString(item["Status"]?.ToString());
-                                            command.Parameters.Add("@YearWeek", SqlDbType.NVarChar, 10).Value = $"{duedt:yyyy}{weeknumS}";
-                                            command.Parameters.Add("@DeliveryAddress01", SqlDbType.NVarChar, 100).Value = DbString(item["DeliveryAddress01"]?.ToString());
-                                            command.Parameters.Add("@DeliveryAddress02", SqlDbType.NVarChar, 100).Value = DbString(item["DeliveryAddress02"]?.ToString());
-                                            command.Parameters.Add("@DeliveryAddress03", SqlDbType.NVarChar, 100).Value = DbString(item["DeliveryAddress03"]?.ToString());
-                                            command.Parameters.Add("@DeliveryAddress04", SqlDbType.NVarChar, 100).Value = DbString(item["DeliveryAddress04"]?.ToString());
-                                            command.Parameters.Add("@DeliveryAddress05", SqlDbType.NVarChar, 100).Value = DbString(item["DeliveryAddress05"]?.ToString());
+                                            command.CommandText = "INSERT INTO SOInvoiceLines (CoID, InvNumber, InvDate, SONumber, ItemCode, Description, Quantity) " +
+                                                                  "VALUES (@CoID, @InvNumber, @InvDate, @SONumber, @ItemCode, @Description, @Quantity)";
+                                            command.Parameters.Add("@CoID", SqlDbType.BigInt).Value = Userdetails.CoID;
+                                            command.Parameters.Add("@InvNumber", SqlDbType.NVarChar, 50).Value = invNumber;
+                                            command.Parameters.Add("@InvDate", SqlDbType.Date).Value = thisdt.Date;
+                                            command.Parameters.Add("@SONumber", SqlDbType.NVarChar, 50).Value = fromdoc;
+                                            command.Parameters.Add("@ItemCode", SqlDbType.NVarChar, 100).Value = getitemcodefromid(obj.SelectionId.ToString());
+                                            command.Parameters.Add("@Description", SqlDbType.NVarChar, -1).Value = (object)obj.Description?.ToString() ?? DBNull.Value;
+                                            command.Parameters.Add("@Quantity", SqlDbType.Decimal).Value = obj.Quantity;
                                             try
                                             {
                                                 command.ExecuteNonQuery();
                                             }
-                                            catch { }
+                                            catch (Exception ex)
+                                            {
+                                                new ApiUrlCall().LogErrorToFile($"CoID:{Userdetails.CoID} LoadInvoices: invoice {invNumber} line not saved to SOInvoiceLines: {ex.Message}");
+                                            }
                                         }
                                     }
                                     i++;
                                 }
                             }
                         }
-                        string formattedDateTime = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture);
-                        SetSQLDataFromString("UPDATE DIUpdateLog SET TaxInvoiceUpdate = '" + formattedDateTime + "' WHERE CompanyID = '" + Userdetails.CoID + "' AND ProfileID = '" + Userdetails.UserGuiD + "'");
                         skipQty = skipQty + RetQty;
                     } while (skipQty < TotQty);
+                    // Stamp the time this pull started, once every page is in, so nothing changed meanwhile is skipped.
+                    SetSQLDataFromString("UPDATE DIUpdateLog SET TaxInvoiceUpdate = '" + pullStarted + "' WHERE CompanyID = '" + Userdetails.CoID + "' AND ProfileID = '" + Userdetails.UserGuiD + "'");
                     con.Close();
                 }
             }

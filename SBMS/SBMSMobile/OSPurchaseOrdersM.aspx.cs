@@ -51,8 +51,7 @@ namespace SBMS
                     JObject result = await api.LoadPurchaseOrders(CurrentUser);
                     if (result != null && result["error"] != null)
                     {
-                        api.LogErrorToFile(
-                            $"CoID: {CurrentUser.CoID} OSPurchaseOrdersM Error - {result["error"]}");
+                        // Sage's answer, shown to the user; not logged.
                         AlertHelper.ShowSweetAlert(this, result["error"].ToString(), "error");
                     }
                 }

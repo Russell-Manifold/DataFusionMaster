@@ -1,10 +1,11 @@
 ﻿using ClosedXML.Excel;
 using SBMS.Classes;
+using SBMS.Models;
 using System;
 using System.Collections.Generic;
 using System.Data;
-using System.Data.SqlClient;
 using System.Globalization;
+using System.Linq;
 using System.IO;
 using System.Threading.Tasks;
 using System.Web;
@@ -56,7 +57,9 @@ namespace SBMS
                     rowSort = string.Empty;
                     lblDir.Text = "ASC";
                     showhidebuttons();
-                    await ApiUrlCall.LoadSuppPurchaseOrders(CurrentUser);
+                    // Bring DocHeader / DocLines up to date from Sage (incremental since the last sync).
+                    // Was LoadSuppPurchaseOrders, which copied every PO into DITransactionsTbl - being retired.
+                    await new ApiUrlCall().LoadPurchaseOrders(CurrentUser);
                     CollectData();
                     loadgrid(MainDtbl);
                 }
@@ -99,51 +102,57 @@ namespace SBMS
             }
         }
 
+        // Open POs, one row per line, from DocHeader / DocLines (kept current by the PO sync).
+        // Used to read DITransactionsTbl, which is being retired. Same columns, same order -
+        // loadgrid and the Excel export address them by position.
         private void CollectData()
         {
-            DataSet ds = new DataSet();
-            string filtstr = string.Empty, CoFilt = string.Empty, dtfilt = string.Empty, cmdstring = "";
+            long co = CurrentUser.CoID;
+            string[] open = { "Pending", "Overdue", "Confirmed" };
 
-            DataSet MyDS = new DataSet();
+            DataTable t = new DataTable();
+            t.Columns.Add("Number", typeof(string));
+            t.Columns.Add("PO_Date", typeof(DateTime));
+            t.Columns.Add("Customer_Name", typeof(string));
+            t.Columns.Add("Reference", typeof(string));
+            t.Columns.Add("Item", typeof(string));
+            t.Columns.Add("Description", typeof(string));
+            t.Columns.Add("PO_Qty", typeof(decimal));
+            t.Columns.Add("Nett_Line_Value", typeof(decimal));
+            t.Columns.Add("Due_Date", typeof(DateTime));
+            t.Columns.Add("Unit_Price_Excl", typeof(decimal));
+            t.Columns.Add("DocumentMessage", typeof(string));
+            t.Columns.Add("LineMessage", typeof(string));
+            t.Columns.Add("Status", typeof(string));
 
-            cmdstring = "Select Number, [Date] as PO_Date, Customer_Name, Reference, Item, Description, Quantity As PO_Qty, [Nett_Line_Total] as Nett_Line_Value, DateDue as Due_Date," +
-                            "Unit_Price_Excl, DocumentMessage, LineMessage, Status" +
-                           "  FROM DITransactionsTbl WHERE  CoID = '" + CurrentUser.CoID + "' AND [Type] = '" + "Purchase_Order" + "' AND (Status = '" + "Pending" + "' OR Status = '" + "Overdue" + "' OR Status = '" + "Confirmed" + " ')";
-
-            string conString = ApiUrlCall.constrP;
-#if DEBUG
-            conString = ApiUrlCall.constr;
-#endif
-
-            using (SqlConnection con = new SqlConnection(conString))
+            using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
             {
-                using (var command = new SqlCommand())
+                var rows = (from h in _db.DocHeaders
+                            join l in _db.DocLines on h.DocID equals l.DocID
+                            where h.CompanyID == co && h.DocType == 1
+                               && l.CompanyID == co && l.RemovedFromPO != true
+                               // Sage flips a PO to "Invoiced" on a PARTIAL supplier invoice, so a part-received
+                               // line (some received here, some still to come) stays on the list.
+                               && (open.Contains(h.Status)
+                                   || (h.Status == "Invoiced" && h.Complete != true && l.QtyLeft > 0 && l.QtyLeft < l.Quantity))
+                            orderby h.DocumentNumber, l.LineID
+                            select new
+                            {
+                                h.DocumentNumber, h.DocDate, h.CustSupName, h.Reference, l.ItemCode, l.ItemDescription,
+                                l.Quantity, l.Exclusive, h.DueDelDate, l.UnitPriceExclusive,
+                                h.Message, l.Comments, h.Status
+                            }).ToList();
+
+                foreach (var r in rows)
                 {
-                    using (var oda = new SqlDataAdapter())
-                    {
-                        command.CommandText = cmdstring;
-                        command.Connection = con;
-                        con.Open();
-                        oda.SelectCommand = command;
-                        oda.Fill(MyDS);
-                        con.Close();
-                    }
+                    decimal nett = r.Exclusive ?? 0m;   // line excl; a document-level discount is not applied
+                    t.Rows.Add(r.DocumentNumber, (object)r.DocDate ?? DBNull.Value, r.CustSupName, r.Reference, r.ItemCode,
+                               r.ItemDescription, r.Quantity ?? 0m, nett, (object)r.DueDelDate ?? DBNull.Value,
+                               r.UnitPriceExclusive ?? 0m, r.Message, r.Comments,
+                               r.Status == "Invoiced" ? "Part Received" : r.Status);
                 }
             }
-
-           if (MyDS.Tables[0].Rows.Count > 0)
-            {
-                foreach (DataRow dr in MyDS.Tables[0].Rows)
-                {
-                    dr[7] = Convert.ToDouble(dr[7], CultureInfo.InvariantCulture) * -1;
-                    if (Convert.ToDateTime(dr[8]).ToString() == "01 Jan 0001 12:00:00")
-                    {
-                        dr[8] = "01 Jan 2020";
-                    }
-                }
-                MyDS.Tables[0].DefaultView.RowFilter = "";
-                MainDtbl = MyDS.Tables[0].DefaultView.ToTable();
-            }
+            MainDtbl = t;
         }
 
         protected void lbtnHome_Click(object sender, EventArgs e)
@@ -475,7 +484,7 @@ namespace SBMS
         {
             if (CurrentUser != null)
             {
-                Response.Redirect("~/JobTracking.aspx?user=" + CurrentUser.UserGuiD, false);
+                Response.Redirect("~/JobCards.aspx?user=" + CurrentUser.UserGuiD, false);
             }
             else
             {

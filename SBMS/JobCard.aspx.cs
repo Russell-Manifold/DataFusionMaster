@@ -24,6 +24,10 @@ namespace SBMS
         private List<GetActiveLotNumbersLinkedToStores_Result> _ActiveLotNums;
         private List<AccountsMaster> _accounts;
         private List<BundlesHeader> _bundles;
+        private bool _fullOrderJob;   // header line chosen at Create Job Card (company switch on)
+        private bool _useBarcodes;    // Company Config "Use Barcodes"; off = BarCode (Scan) column hidden
+        private string _shortChoice;  // full-order close-off, order lines not fully fitted: "BO" back order / "CX" cancel the rest
+        private const string NoNewLinesMsg = "This job card covers the whole sales order, so lines cannot be added. Put extra work on a new Sales Order with its own job card.";
         protected void Page_Load(object sender, EventArgs e)
         {
             if (CurrentUser == null)
@@ -58,8 +62,23 @@ namespace SBMS
                 {
                 LoadDelivBy();
                 LoadJCHeader();
+                if (NeedsOrderRefresh())
+                {
+                    // Job card that matches the sales order: its lines are refreshed from the order in Sage first.
+                    RegisterAsyncTask(new PageAsyncTask(async () =>
+                    {
+                        // A failed refresh must not stop the job card opening: log it and show the card as it is.
+                        try { await RefreshFromOrder(); }
+                        catch (Exception ex) { new ApiUrlCall().LogErrorToFile("CoID:" + CurrentUser.CoID + " Job card refresh from order failed (JCID " + lblJCid.Text + "): " + ex.Message); }
+                        BindGrid();
+                        LoadHistory();
+                    }));
+                }
+                else
+                {
                 BindGrid();
                 LoadHistory();
+                }
                 }
          }
 
@@ -118,7 +137,11 @@ namespace SBMS
             using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
             {
                 var TempLines = _db.JobCardLines.Where(x => x.JCID == jcid).OrderBy(x=>x.LineID).AsQueryable();
-                if (LbtnJCSave.Attributes["style"].Contains("display:none"))
+                _fullOrderJob = JobCardHide.HeaderLineId(_db, CurrentUser.CoID, jcid) != null;
+                // BarCode (Scan) column only when the company uses barcodes (Company Config).
+                _useBarcodes = _db.CompanyMasters.Where(x => x.SBCACoID == CurrentUser.CoID).Select(x => x.UseBarcodes).FirstOrDefault();
+                // Full-order job card: no blank add row - lines can't be added (extra work = new Sales Order).
+                if (LbtnJCSave.Attributes["style"].Contains("display:none") || _fullOrderJob)
                 {
                     // remove empty lines
                     var delLines = TempLines.Where(x => x.ItemDescription == null).ToList();
@@ -163,8 +186,10 @@ namespace SBMS
                 }
                 // The order's service line is the job itself: it lives in Job Card Summary / Qty of
                 // Items and is never a grid line (never picked, never draws stock). Close-off marks it
-                // complete with Use Qty = ordered qty. Only the first Sage line is treated this way.
-                long? primaryId = DispLines.Where(x => (x.SBCALineID ?? 0) != 0).OrderBy(x => x.LineID).Select(x => (long?)x.LineID).FirstOrDefault();
+                // complete with Use Qty = ordered qty. Only the header line (chosen at Create Job Card,
+                // else the first Sage line) is treated this way.
+                long? hdrSbca = JobCardHide.HeaderSbcaLineId(_db, CurrentUser.CoID, jcid, DispLines.Select(x => x.SBCALineID ?? 0));
+                long? primaryId = DispLines.Where(x => hdrSbca != null && x.SBCALineID == hdrSbca).Select(x => (long?)x.LineID).FirstOrDefault();
                 GridJCLines.DataSource = DispLines.Where(x => x.LineID != primaryId).OrderBy(x => x.LineID);
                 GridJCLines.DataBind();
 
@@ -181,7 +206,7 @@ namespace SBMS
             // Job cards take untracked items only, so the Lot # column is never needed. Hidden with
             // CSS rather than Visible=false so the row's DDlotNum control still exists for the code.
             for (int ci = 0; ci < GridJCLines.Columns.Count; ci++)
-                if (GridJCLines.Columns[ci].HeaderText == "Lot #" && ci < e.Row.Cells.Count)
+                if ((GridJCLines.Columns[ci].HeaderText == "Lot #" || (GridJCLines.Columns[ci].HeaderText == "BarCode (Scan)" && !_useBarcodes)) && ci < e.Row.Cells.Count)
                     e.Row.Cells[ci].Style["display"] = "none";
             CheckBox chkCompl = (CheckBox)e.Row.FindControl("chkCompl");
             DropDownList ddLotNum = (DropDownList)e.Row.FindControl("DDlotNum");
@@ -190,6 +215,10 @@ namespace SBMS
             if (e.Row.RowType == DataControlRowType.DataRow)
             {
                 var item = (JobCardLine)e.Row.DataItem;
+                // Full-order job card: a line from the Sales Order can't be deleted here (it would stay
+                // on the order with nothing used). Lines added on the job card keep Delete.
+                if (_fullOrderJob && (item.SBCALineID ?? 0) != 0)
+                    ((LinkButton)e.Row.FindControl("lbtnDeleteLine")).Visible = false;
                 if (lblstatus.Text.ToLower().Contains("complete"))
                 {
                     chkCompl.Enabled = false;
@@ -215,10 +244,14 @@ namespace SBMS
                     ddlItemType.SelectedValue = item.LineType.ToString();
                     if (ddlItemType.SelectedValue == "0" || ddlItemType.SelectedValue == "3")
                     {
+                        // Full-order job card: a line from the Sage order keeps its item (close-off writes
+                        // back qty, not item), so its list holds just that item: a long order no longer
+                        // renders the whole item list on every row.
+                        bool fromSage = _fullOrderJob && (item.SBCALineID ?? 0) != 0;
                         if (item.Physical == false)
                         {
                             item.LineType = 1;
-                            ddlItemCode.DataSource = _items.Where(x => x.Physical == false).ToList();
+                            ddlItemCode.DataSource = _items.Where(x => x.Physical == false && (!fromSage || x.ID == item.SelectionId)).ToList();
                             ddlItemType.SelectedValue = "1";
                             txtBarC.Visible = false;
                             ddLotNum.Visible = false;
@@ -226,13 +259,20 @@ namespace SBMS
                         }
                         else
                         {
-                            ddlItemCode.DataSource = _items.Where(x => x.Physical == true).ToList();                        
+                            ddlItemCode.DataSource = _items.Where(x => x.Physical == true && (!fromSage || x.ID == item.SelectionId)).ToList();
                         }
                         ddlItemCode.DataTextField = "Code";
                         ddlItemCode.DataValueField = "ID";
                         ddlItemCode.DataBind();
                         ddlItemCode.Items.Insert(0, new System.Web.UI.WebControls.ListItem("Select", "0"));
                         ddlItemCode.SelectedValue = item.SelectionId.ToString();        
+                        if (fromSage)
+                        {
+                            ddlItemType.Enabled = false;
+                            ddlItemCode.Enabled = false;
+                            txtBarC.ReadOnly = true;   // a scan would switch the item
+                            ((TextBox)e.Row.FindControl("txtQty")).Enabled = false;   // the ordered qty comes from Sage
+                        }
                     }
                     else
                     if (ddlItemType.SelectedValue == "1" || ddlItemType.SelectedValue == "2")
@@ -618,6 +658,19 @@ namespace SBMS
             }
 
             long ThisLineID = Convert.ToInt64(lbtnLineSave.CommandArgument);
+            // Full-order job card: a line never saved before (the add row) is a new line - refused.
+            bool fullOrderCard;
+            using (SBMSEntities _db0 = new SBMSEntities(Config.GetConnectionString()))
+            {
+                fullOrderCard = JobCardHide.HeaderLineId(_db0, CurrentUser.CoID, jcid) != null;
+                if (fullOrderCard
+                    && _db0.JobCardLines.Where(x => x.LineID == ThisLineID).Select(x => x.ItemDescription).FirstOrDefault() == null)
+                {
+                    chkCompl.Checked = false;
+                    ShowMessage(sender, EventArgs.Empty, NoNewLinesMsg);
+                    return;
+                }
+            }
             // get line type
             int LType = 0;
             if  (Convert.ToInt32(DDItemType.SelectedValue) == 0 || Convert.ToInt32(DDItemType.SelectedValue) ==1 || Convert.ToInt32(DDItemType.SelectedValue) == 3)
@@ -706,12 +759,14 @@ namespace SBMS
                     NewJCLine.LinePickDate = Convert.ToDateTime(txtPODate.Text);
                     if (DDlotNum.SelectedIndex > 0) NewJCLine.LotNumber = DDlotNum.SelectedValue.ToString();
 
-                    if (txtQty.Text != string.Empty) NewJCLine.Quantity = Convert.ToDecimal(txtQty.Text.ToString());          
+                    bool qtyFromSage = fullOrderCard && (NewJCLine.SBCALineID ?? 0) != 0;   // order line: qty set in Sage, not here
+                    if (txtQty.Text != string.Empty && !qtyFromSage) NewJCLine.Quantity = Convert.ToDecimal(txtQty.Text.ToString());
                     if (txtUseQty.Text != string.Empty) NewJCLine.LinePickQty = Convert.ToDecimal(txtUseQty.Text.ToString());
-                    if ((txtQty.Text == string.Empty || txtQty.Text == "") && (txtUseQty.Text != "" && txtUseQty.Text != string.Empty)) NewJCLine.Quantity = Convert.ToDecimal(txtUseQty.Text.ToString());
+                    if ((txtQty.Text == string.Empty || txtQty.Text == "") && (txtUseQty.Text != "" && txtUseQty.Text != string.Empty) && !qtyFromSage) NewJCLine.Quantity = Convert.ToDecimal(txtUseQty.Text.ToString());
 
                     NewJCLine.PickComplete = chkCompl.Checked;
-                    var Itm = _db.ItemsMasters.Where(x => x.CompanyID == CoID && x.Code == NewJCLine.ItemCode).FirstOrDefault();
+                    long jcItemId = NewJCLine.SelectionId;   // by item ID - codes get edited / items re-created in Sage
+                    var Itm = _db.ItemsMasters.Where(x => x.CompanyID == CoID && x.ID == jcItemId).FirstOrDefault();
                     if (Itm != null)
                     {
                         NewJCLine.TaxPercentage = Convert.ToDecimal(Itm.TaxTypeSalesPerc != null ? (decimal)Itm.TaxTypeSalesPerc : 0m);
@@ -907,14 +962,27 @@ namespace SBMS
                             }     
                             _db.ItemTransactions.Add(ItemTrans);
                             _db.SaveChanges();
-                            NewJCLine.ItemTransLineID = ItemTrans.TrnID;    
+                            NewJCLine.ItemTransLineID = ItemTrans.TrnID;
                         }
                         #endregion
                     }
+                    if (chkCompl.Checked) MarkStarted(_db, jcid);
                     _db.SaveChanges();
                 }
                 if (ViewState["Bindgrid"].ToString() == "0") BindGrid();
             }
+        }
+
+        // Start tick (Job Cards list, Sales Orders list): set once, when work begins - the card is
+        // issued, a line is ticked Done, or it is closed off without either.
+        private void MarkStarted(SBMSEntities _db, long jcid)
+        {
+            var jc = _db.JobCardsMasters.FirstOrDefault(x => x.CustomerID == CurrentUser.CoID && x.JCID == jcid);
+            if (jc == null || jc.JCStart == true) return;
+            jc.JCStart = true;
+            jc.JCStartDate = DateTime.Now;
+            var dh = _db.DocHeaders.FirstOrDefault(x => x.CompanyID == CurrentUser.CoID && x.LinkedJCID == jcid);
+            if (dh != null) dh.Started = true;
         }
 
         protected void lntnDeleteLine_Click(object sender, EventArgs e)
@@ -926,6 +994,11 @@ namespace SBMS
             using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
             {
                 var Ln = _db.JobCardLines.FirstOrDefault(x => x.CompanyID == CoID && x.LineID == Lnid);
+                if (Ln != null && (Ln.SBCALineID ?? 0) != 0 && JobCardHide.HeaderLineId(_db, CurrentUser.CoID, Ln.JCID) != null)
+                {
+                    ShowMessage(sender, EventArgs.Empty, "This line is on the Sales Order, so it cannot be deleted on the job card.");
+                    return;
+                }
                 if (Ln != null)
                 {
                     // If this line already issued stock (completed), reverse that issue before deleting -
@@ -1065,7 +1138,8 @@ namespace SBMS
             
             using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
             {    
-                long Jcid = Convert.ToInt64(lblJCid.Text); 
+                long Jcid = Convert.ToInt64(lblJCid.Text);
+                if (JobCardHide.HeaderLineId(_db, CurrentUser.CoID, Jcid) != null) { ShowMessage(sender, EventArgs.Empty, NoNewLinesMsg); return; }
                 var Items = _db.ItemsMasters.AsQueryable();
                 var itmD = Items.Where(x => x.Code == kitcode && x.CompanyID == CoID).FirstOrDefault();
 
@@ -1155,18 +1229,214 @@ namespace SBMS
         }
 
 
+        // Full-order job card: one of the order's item lines (not the header line, a kit or a bundle).
+        // These may be left not Done at close-off: what was not fitted is asked about (back order or cancel).
+        private static bool IsOrderItemLine(JobCardLine x, long? hdrSbca)
+        {
+            return (x.SBCALineID ?? 0) != 0 && x.SBCALineID != hdrSbca && (x.LineType ?? 0) == 0
+                && x.isKit != true && x.isKitLine != true && x.isBundle != true && x.isBundleLine != true;
+        }
+
+        // Full-order job card: what was fitted of each of the order's item lines, by Sage line id.
+        // Not ticked Done, or added in Sage after the job card was made = 0 fitted.
+        private static Dictionary<long, decimal> FittedByOrderLine(List<DocLine> orderLines, List<JobCardLine> jcl, long? hdrSbca)
+        {
+            var fitted = new Dictionary<long, decimal>();
+            foreach (var dl in orderLines.Where(x => x.SBCALineID != 0 && x.SBCALineID != hdrSbca && (x.LineType ?? 0) == 0))
+            {
+                var onCard = jcl.Where(x => x.SBCALineID == dl.SBCALineID).ToList();
+                if (onCard.Any(x => !IsOrderItemLine(x, hdrSbca))) continue;   // a kit or bundle: unchanged rules
+                var jc = onCard.FirstOrDefault();
+                fitted[dl.SBCALineID] = jc == null || !jc.PickComplete ? 0m : (jc.LinePickQty ?? jc.Quantity ?? 0m);
+            }
+            return fitted;
+        }
+
+        // Job card that matches the sales order, still open, order not yet updated to Sage.
+        private bool NeedsOrderRefresh()
+        {
+            long jcid, docId;
+            if (!long.TryParse(lblJCid.Text, out jcid) || !long.TryParse(lblDocID.Text, out docId)) return false;
+            using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
+            {
+                if (JobCardHide.HeaderLineId(_db, CurrentUser.CoID, jcid) == null) return false;
+                var dh = _db.DocHeaders.FirstOrDefault(x => x.CompanyID == CurrentUser.CoID && x.DocID == docId);
+                return dh != null && dh.Active == true && dh.Complete != true;
+            }
+        }
+
+        // Brings the job card's lines into line with the sales order as it is in Sage now: lines added
+        // there are added here, lines removed there are removed here, quantities and descriptions follow.
+        // A line whose item changed (or a kit whose quantity changed) is rebuilt from the order.
+        // A line removed or changed in Sage that is already ticked Done (stock drawn) stays, and the user is told.
+        private async System.Threading.Tasks.Task RefreshFromOrder()
+        {
+            long jcid = Convert.ToInt64(lblJCid.Text), docId = Convert.ToInt64(lblDocID.Text);
+            string pull = await new ApiUrlCall().LoadSOLines(docId, CurrentUser);
+            if (pull != "ok") return;   // Sage did not return the order: leave the job card as it is
+            var keptDone = new List<string>();
+            using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
+            {
+                var order = _db.DocLines.Where(x => x.DocID == docId && x.SBCALineID != 0).OrderBy(x => x.LineID).ToList();
+                var all = _db.JobCardLines.Where(x => x.JCID == jcid).OrderBy(x => x.LineID).ToList();
+                var card = all.Where(x => (x.SBCALineID ?? 0) != 0).ToList();
+                foreach (var cl in card)
+                {
+                    // A kit line is created ticked (PickComplete); it counts as Done only once something was drawn.
+                    var comps = cl.isKit == true ? KitComponents(all, cl) : new List<JobCardLine>();
+                    bool done = cl.ItemTransLineID != null || (cl.isKit != true && cl.PickComplete)
+                                || comps.Any(c => c.PickComplete || c.ItemTransLineID != null);
+                    var ol = order.FirstOrDefault(x => x.SBCALineID == cl.SBCALineID);
+                    bool rebuild = ol != null && (cl.SelectionId != ol.SelectionId || (cl.isKit == true && cl.Quantity != ol.Quantity));
+                    if (ol == null || rebuild)
+                    {
+                        if (done) { keptDone.Add(cl.ItemDescription ?? cl.ItemCode); continue; }
+                        _db.JobCardLines.RemoveRange(comps);
+                        _db.JobCardLines.Remove(cl);
+                        _db.SaveChanges();
+                        if (rebuild) AddOrderLine(_db, jcid, docId, ol);
+                    }
+                    else
+                    {
+                        cl.Quantity = ol.Quantity;
+                        cl.ItemDescription = ol.ItemDescription;
+                    }
+                }
+                foreach (var ol in order.Where(o => !card.Any(c => c.SBCALineID == o.SBCALineID)))
+                    AddOrderLine(_db, jcid, docId, ol);
+                _db.SaveChanges();
+            }
+            if (keptDone.Count > 0)
+                ShowMessage(this, EventArgs.Empty, System.Web.HttpUtility.JavaScriptStringEncode(
+                    "Changed or removed on the Sales Order but already ticked Done on this job card: " + string.Join(", ", keptDone)
+                    + ". Untick it here to take the change, or put it back on the order."));
+        }
+
+        // A kit line's component lines: added straight after it (Create Job Card and AddOrderLine), no Sage id.
+        private static List<JobCardLine> KitComponents(List<JobCardLine> allByLineId, JobCardLine kit)
+        {
+            return allByLineId.SkipWhile(x => x.LineID != kit.LineID).Skip(1)
+                              .TakeWhile(x => x.isKitLine == true && (x.SBCALineID ?? 0) == 0).ToList();
+        }
+
+        // One order line onto the job card, the same way Create Job Card copies it (kits with their components).
+        private void AddOrderLine(SBMSEntities _db, long jcid, long docId, DocLine Ln)
+        {
+            // Two people opening the card at once: the other one may have added it already.
+            if (_db.JobCardLines.Any(x => x.JCID == jcid && x.SBCALineID == Ln.SBCALineID)) return;
+            JobCardLine Jcl = new JobCardLine();
+            Jcl.JCID = jcid;
+            Jcl.SelectionId = Ln.SelectionId;
+            Jcl.ItemCode = Ln.ItemCode;
+            Jcl.ItemDescription = Ln.ItemDescription;
+            Jcl.LinePickDate = _db.DocHeaders.Where(x => x.DocID == docId).Select(x => x.DueDelDate).FirstOrDefault();
+            Jcl.SBCALineID = Ln.SBCALineID;
+            var bc = _db.ItemBarCodeLinks.Where(x => x.ItemID == Ln.SelectionId).FirstOrDefault();
+            if (bc != null) Jcl.BarCode = bc.BarCode;
+            Jcl.Unit = Ln.Unit;
+            Jcl.UnitPriceExclusive = Ln.UnitPriceExclusive;
+            Jcl.UnitPriceInclusive = Ln.UnitPriceInclusive;
+            Jcl.DiscountPercentage = Ln.DiscountPercentage;
+            Jcl.TaxPercentage = Ln.TaxPercentage;
+            Jcl.LineTaxTypeID = Ln.LineTaxTypeID;
+            Jcl.Exclusive = Ln.Exclusive;
+            Jcl.Discount = Ln.Discount;
+            Jcl.Tax = Ln.Tax;
+            Jcl.Total = Ln.Total;
+            Jcl.Quantity = Ln.Quantity;
+            Jcl.Comments = Ln.Comments;
+            Jcl.UnitCost = Ln.UnitCost;
+            Jcl.isBundle = false;
+            Jcl.isBundleLine = false;
+            Jcl.CompanyID = CurrentUser.CoID;
+            Jcl.LineType = Ln.LineType;
+            Jcl.IsLotTracked = false;
+            if (Ln.LineType == 1) Jcl.LineType = 2;
+            var ThisItem = _db.ItemsMasters.Where(x => x.CompanyID == CurrentUser.CoID && x.ID == Ln.SelectionId).FirstOrDefault();
+            if (ThisItem != null)
+            {
+                Jcl.Physical = ThisItem.Physical;
+                Jcl.isKit = ThisItem.IsFromKit;
+                Jcl.isKitLine = ThisItem.IsKitComponent;
+                Jcl.IsLotTracked = ThisItem.IsLotTracked;
+                Jcl.LineType = ThisItem.IsFromKit == true ? 3 : 0;
+                if (ThisItem.IsFromKit == true)
+                {
+                    var Store = _db.GetItemLinkedStores(CurrentUser.CoID, Jcl.SelectionId).ToList().FirstOrDefault();
+                    if (Store != null) Jcl.StoreCodeFrom = Store.StoreCode.ToString();
+                    Jcl.PickComplete = true;
+                }
+            }
+            else
+            {
+                Jcl.Physical = false;
+                Jcl.isKit = false;
+                Jcl.isKitLine = false;
+            }
+            _db.JobCardLines.Add(Jcl);
+            _db.SaveChanges();   // the kit line before its components, as Create Job Card does
+            if (ThisItem != null && ThisItem.IsFromKit == true)
+            {
+                    foreach (var KitL in _db.GetKitLinesFromKitCode(Ln.ItemCode, CurrentUser.CoID).Where(x => x.ItemID != null && x.ItemID > 0 && x.FGQty > 0).ToList())
+                    {
+                        JobCardLine JclL = new JobCardLine();
+                        JclL.JCID = jcid;
+                        JclL.LineType = 0;
+                        JclL.SelectionId = (long)KitL.ItemID;
+                        JclL.ItemCode = KitL.ItemCode;
+                        JclL.ItemDescription = KitL.Description;
+                        JclL.LinePickDate = Jcl.LinePickDate;
+                        JclL.SBCALineID = 0;
+                        var bcL = _db.ItemBarCodeLinks.Where(x => x.ItemID == KitL.ItemID).FirstOrDefault();
+                        if (bcL != null) JclL.BarCode = bcL.BarCode;
+                        JclL.Unit = KitL.Unit;
+                        JclL.UnitPriceExclusive = 0;
+                        JclL.UnitPriceInclusive = 0;
+                        JclL.DiscountPercentage = 0;
+                        JclL.TaxPercentage = 0;
+                        JclL.LineTaxTypeID = 0;
+                        JclL.Exclusive = 0;
+                        JclL.Discount = 0;
+                        JclL.Tax = 0;
+                        JclL.Total = 0;
+                        JclL.Quantity = Ln.Quantity * KitL.FGQty;
+                        JclL.UnitCost = 0;
+                        JclL.Comments = "";
+                        JclL.isKit = false;
+                        JclL.isKitLine = true;
+                        JclL.isBundle = false;
+                        JclL.isBundleLine = false;
+                        JclL.CompanyID = CurrentUser.CoID;
+                        JclL.IsLotTracked = KitL.IsLotTracked ?? false;
+                        _db.JobCardLines.Add(JclL);
+                    }
+            }
+        }
+
+        protected void lbtnShortBO_Click(object sender, EventArgs e) { _shortChoice = "BO"; LbtnJCSave_Click(sender, e); }
+        protected void lbtnShortCancel_Click(object sender, EventArgs e) { _shortChoice = "CX"; LbtnJCSave_Click(sender, e); }
+
         protected void LbtnJCSave_Click(object sender, EventArgs e)
         {
             long jcid = Convert.ToInt64(lblJCid.Text);
+            var askLineIds = new HashSet<long>();   // full-order job card: order item lines, Done not required
+            using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
+            {
+                long? hdr = JobCardHide.HeaderLineId(_db, CurrentUser.CoID, jcid);
+                if (hdr != null)
+                    askLineIds = new HashSet<long>(_db.JobCardLines.Where(x => x.JCID == jcid).ToList()
+                                                      .Where(x => IsOrderItemLine(x, hdr)).Select(x => (long)x.LineID));
+            }
             foreach (GridViewRow Grv in GridJCLines.Rows)
             {
                 CheckBox chkComplete = (CheckBox)Grv.FindControl("chkCompl");
                 TextBox txtDescription = (TextBox)Grv.FindControl("txtDescription");
                 DropDownList DDItemCode = (DropDownList)Grv.FindControl("DDItemCode");
-               
+
                 if (chkComplete.Visible == true && DDItemCode.SelectedIndex >0)
-                {  
-                    if (chkComplete.Checked == false)
+                {
+                    if (chkComplete.Checked == false
+                        && !askLineIds.Contains(Convert.ToInt64(((LinkButton)Grv.FindControl("lbtnLineSave")).CommandArgument)))
                     {
                         ShowMessage(sender, EventArgs.Empty, txtDescription.Text + ": has not been maked as picked. Unable to continue");
                         return;
@@ -1177,13 +1447,39 @@ namespace SBMS
             {
                 // get current jobcard lines
                 var JCL = _db.JobCardLines.Where(x => x.JCID == jcid).OrderBy(x => x.LineID).ToList();
+                // Full-order job card: order lines not fully fitted (also lines added in Sage after the job
+                // card was made). Asked once before anything is saved: back order the rest, or cancel it.
+                long? fullHdr = JobCardHide.HeaderLineId(_db, CurrentUser.CoID, jcid);
+                long orderDocId = Convert.ToInt64(lblDocID.Text);
+                var orderLines = fullHdr != null ? _db.DocLines.Where(x => x.DocID == orderDocId).ToList() : new List<DocLine>();
+                var fitted = FittedByOrderLine(orderLines, JCL, fullHdr);
+                var shortLines = orderLines.Where(x => fitted.ContainsKey(x.SBCALineID) && (x.Quantity ?? 0) - fitted[x.SBCALineID] > 0.0001m).ToList();
+                if (shortLines.Count > 0 && _shortChoice == null)
+                {
+                    lblShortLines.Text = string.Join("<br/>", shortLines.Select(x =>
+                        System.Web.HttpUtility.HtmlEncode((x.ItemCode ?? "") + " - " + (x.ItemDescription ?? "")) + ": ordered "
+                        + (x.Quantity ?? 0).ToString("0.##") + ", fitted " + fitted[x.SBCALineID].ToString("0.##")));
+                    ModalPopupExtender4.Show();
+                    return;
+                }
                 // The order's service line (hidden from the grid) is the job itself: complete it here,
                 // Use Qty = ordered qty, no stock movement. It flows to the Sage order as before.
-                var primaryLine = JCL.Where(x => (x.SBCALineID ?? 0) != 0).OrderBy(x => x.LineID).FirstOrDefault();
+                long? hdrSbca = JobCardHide.HeaderSbcaLineId(_db, CurrentUser.CoID, jcid, JCL.Select(x => x.SBCALineID ?? 0));
+                var primaryLine = JCL.FirstOrDefault(x => hdrSbca != null && x.SBCALineID == hdrSbca);
                 if (primaryLine != null)
                 {
                     primaryLine.LinePickQty = primaryLine.Quantity;
                     primaryLine.PickComplete = true;
+                    _db.SaveChanges();
+                }
+                // Full-order job card: the order's other non-stock lines (labour, GL lines) are
+                // billed as ordered unless a Use Qty was typed. Without one they reached Sage with
+                // no quantity: a service line was dropped from the order, a GL line failed the post.
+                if (JobCardHide.HeaderLineId(_db, CurrentUser.CoID, jcid) != null)
+                {
+                    foreach (var ln in JCL.Where(x => (x.SBCALineID ?? 0) != 0 && x.Physical != true && x.LinePickQty == null
+                                                      && (x.PickComplete || !IsOrderItemLine(x, hdrSbca))))   // not Done = not fitted
+                        ln.LinePickQty = ln.Quantity;
                     _db.SaveChanges();
                 }
                 // for each jobcard line - ensure there is an item transaction for that item, moving stock between stores.
@@ -1329,7 +1625,8 @@ namespace SBMS
               
                  var SODocLines = _db.DocLines.Where(x => x.DocID == Docid).AsQueryable();
                 var docLineIDs = SODocLines.ToList().Select(d => d.SBCALineID).ToHashSet();
-                var JCLInsert = JCL.Where(j=>j.ItemDescription != null && (j.SBCALineID == null || !docLineIDs.Contains((long)j.SBCALineID))).ToList();
+                var JCLInsert = JCL.Where(j=>j.ItemDescription != null && (j.SBCALineID == null || !docLineIDs.Contains((long)j.SBCALineID))
+                                          && !(fullHdr != null && !j.PickComplete && IsOrderItemLine(j, fullHdr))).ToList();   // full-order: removed in Sage and not fitted = stays off
                 var JCLUpdate = JCL.Where(j => j.SBCALineID != null && docLineIDs.Contains((long)j.SBCALineID)).ToList();
                 foreach (var JCLine in JCLUpdate)
                 {
@@ -1340,10 +1637,23 @@ namespace SBMS
                     thisdocline.Quantity = JCLine.Quantity;
                     thisdocline.ReceiveQty = JCLine.LinePickQty;
                     thisdocline.QtyLeft = SOQty - JCLine.Quantity;
+                    // Full-order job card: Sage gets what was fitted; the rest is back ordered or cancelled as chosen.
+                    if (fitted.ContainsKey(thisdocline.SBCALineID))
+                    {
+                        decimal used = fitted[thisdocline.SBCALineID];
+                        thisdocline.ReceiveQty = used;
+                        thisdocline.QtyLeft = _shortChoice == "BO" ? Math.Max(0m, SOQty - used) : 0m;
+                    }
                     thisdocline.isKit = JCLine.isKit ?? false;
                     thisdocline.isKitLine = JCLine.isKitLine ?? false;
                     thisdocline.isBundle = JCLine.isBundle ?? false;
                     thisdocline.isBundleLine =JCLine.isBundleLine ?? false;
+                }
+                // Full-order job card: order lines added in Sage after the job card was made (nothing fitted).
+                foreach (var dl in orderLines.Where(x => fitted.ContainsKey(x.SBCALineID) && !JCL.Any(j => j.SBCALineID == x.SBCALineID)))
+                {
+                    dl.ReceiveQty = 0;
+                    dl.QtyLeft = _shortChoice == "BO" ? (dl.Quantity ?? 0) : 0m;
                 }
                 _db.SaveChanges();
                 foreach (var JCNLine in JCLInsert)
@@ -1352,8 +1662,7 @@ namespace SBMS
                     newdocline.LotNumber = (JCNLine.LotNumber ?? "").ToString();
                     newdocline.StoreCode = (JCNLine.StoreCodeFrom ?? "").ToString();
                     newdocline.Quantity = JCNLine.Quantity;
-                    newdocline.ReceiveQty = JCNLine.LinePickQty;
-                    newdocline.ReceiveQty = JCNLine.Quantity;
+                    newdocline.ReceiveQty = JCNLine.LinePickQty ?? JCNLine.Quantity;   // what was used (Use Qty), else the line qty
                     newdocline.ReceiveComplete = false;
                     newdocline.QtyLeft = 0;
                     newdocline.DocID = Docid;
@@ -1403,6 +1712,9 @@ namespace SBMS
                 var JCH = _db.JobCardsMasters.Where(x => x.CustomerID == CurrentUser.CoID && x.JCID == jcid).FirstOrDefault();
                 JCH.JCWSID = Stat.WSID;
                 JCH.JCStatus = Stat.WSName.ToString();
+                MarkStarted(_db, jcid);   // closed off without being issued or ticked Done
+                JCH.JCComplete = true;
+                JCH.JCCompleteDate = DateTime.Now;
                 var DocH = _db.DocHeaders.Where(x => x.CompanyID == CurrentUser.CoID && x.DocID == Docid).FirstOrDefault();
                 DocH.Complete = true;
                 DocH.CompBy = CurrentUser.RoleID;
@@ -1502,6 +1814,14 @@ namespace SBMS
                 bool posted = (hdr != null && hdr.Active == false) || JobCardHide.AnyPosted(_db, CurrentUser.CoID, so);
                 chkPrintAllLines.Enabled = !posted;
                 if (posted) lblPrintAllHint.Text += " Locked: the Sales Order has been updated to Sage.";
+                // Job card that matches the sales order: always prints every line - box locked on.
+                if (JobCardHide.HeaderLineId(_db, CurrentUser.CoID, jc) != null)
+                {
+                    if (!chkPrintAllLines.Checked) JobCardHide.SetPrintAll(_db, CurrentUser.CoID, jc, true);
+                    chkPrintAllLines.Checked = true;
+                    chkPrintAllLines.Enabled = false;
+                    lblPrintAllHint.Text = PrintAllOn;
+                }
             }
         }
 
@@ -1518,6 +1838,7 @@ namespace SBMS
                     ShowMessage(sender, EventArgs.Empty, "This cannot be changed: the Sales Order has already been updated to Sage.");
                     return;
                 }
+                if (JobCardHide.HeaderLineId(_db, CurrentUser.CoID, jc) != null) { LoadPrintAllLines(); return; }   // matches the sales order: always on
                 if (!chkPrintAllLines.Checked)
                 {
                     // Kits and bundles have their own stock mechanism; hiding their lines is not supported.
@@ -2088,6 +2409,7 @@ namespace SBMS
             using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
             {
                 long Jcid = Convert.ToInt64(lblJCid.Text);
+                if (JobCardHide.HeaderLineId(_db, CurrentUser.CoID, Jcid) != null) { ShowMessage(sender, EventArgs.Empty, NoNewLinesMsg); return; }
 
                 var Bundles = _db.BundlesHeaders.AsQueryable();
                 var BundD = Bundles.Where(x => x.BundCode == bundcode && x.CompanyID == CoID).FirstOrDefault();

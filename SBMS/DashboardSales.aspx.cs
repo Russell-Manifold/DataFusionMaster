@@ -45,6 +45,8 @@ namespace SBMS
             }
             MaintainScrollPositionOnPostBack = true;
             lblUserName.Text = $":.. {CurrentUser.UserName} ..:";
+            // Job Cards pill: Module 2 users who can track job cards, as on the other pages.
+            if (!CurrentUser.UseModule2 || !CurrentUser.CanTrackJobCards) ibtnJobTrack.Style.Add("display", "none");
             if (!IsPostBack)
             {
                 string CoID = "";
@@ -97,9 +99,14 @@ namespace SBMS
         private async Task LoadInvoices()
         {
             //string dbpath = Server.MapPath("~/DataInsightsAPI/App_Data/" + Request.QueryString["userid"].ToString());
-            await ApiUrlCall.LoadCustAdjustments(CurrentUser);
+            // Keeps the SO invoice lines (dbo.SOInvoiceLines) current. Customer adjustments and credit
+            // notes only fed DITransactionsTbl, which nothing reads any more.
             await ApiUrlCall.LoadInvoices(CurrentUser);
-            await ApiUrlCall.LoadSalesCreditNotes(CurrentUser);
+        }
+
+        protected void ibtnJobTrack_Click(object sender, EventArgs e)
+        {
+            Response.Redirect("~/JobCards.aspx?user=" + CurrentUser.UserGuiD, false);
         }
 
        protected void lbtnLogOut_Click(object sender, EventArgs e)

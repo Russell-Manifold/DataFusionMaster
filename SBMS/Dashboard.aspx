@@ -76,9 +76,9 @@
                                     <asp:LinkButton ID="ibtnmrp2" runat="server" CssClass="button big" OnClick="ibtnmrp2_Click" ToolTip="View finished goods materials requirements based on purchase orders, sales orders, stock balances, minimum stock etc."><img src="images/fgmrp.png" alt="Click Here" class="image fit" /></asp:LinkButton>
                                     <asp:Panel ID="PnlForecast" runat="server">
                                         <h5 id="headmod2" runat="server">Module 2: Planning, Job Cards, Kits & Finished Goods Demands</h5>
+                                        <asp:LinkButton ID="ibtnJobCards" runat="server" CssClass="button big" OnClick="ibtnJobCards_Click" ToolTip="List of job cards with their sales order, customer and process."><img src="images/JobCards.png" alt="Click Here" class="image fit" /></asp:LinkButton>
                                         <asp:LinkButton ID="ibtnFCasts" runat="server" CssClass="button big" OnClick="ibtnFCasts_Click" ToolTip="Add/Edit Sales Forecasts"><img src="images/Forecasta.png" alt="Click Here"class="image fit" /></asp:LinkButton>
                                         <asp:LinkButton ID="ibtnmrp" runat="server" CssClass="button big" OnClick="ibtnmrp2_Click" ToolTip="View finished goods materials requirements based on purchase orders, sales orders, stock balances, minimum stock etc."><img src="images/fgmrp.png" alt="Click Here" class="image fit"/></asp:LinkButton>
-                                        <asp:LinkButton ID="ibtnJobTrack" runat="server" CssClass="button big" OnClick="ibtnJobTrack_Click" ToolTip="View all open job cards and complete job card workflows."><img src="images/JobTrack.png" alt="Click Here" class="image fit" /></asp:LinkButton>
                                     </asp:Panel>
                                     <asp:Panel ID="PnlProduction" runat="server">
                                         <h5>Module 3: Manufacturing, BOM's and Raw Materials Planning (MRP)</h5>

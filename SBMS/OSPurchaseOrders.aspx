@@ -8,6 +8,19 @@
     <link id="Link4" runat="server" rel="icon" href="images/datafusionicon.ico" type="image/ico" />
     <%--<link rel="stylesheet" href="assets/css/main.css" />--%>
     <link rel="stylesheet" href="prologue/assets/css/main.css" />
+    <style>
+        /* Grid checkboxes: the theme pads the drawn box 2.4rem to the right, so it sat right of its centred heading */
+        .gridchk input[type="checkbox"] + label { padding-left: 0; padding-right: 0; }
+        /* The theme's "table th { text-align:left }" beats a column's HeaderStyle-HorizontalAlign */
+        .gridview th.th-right { text-align: right; }
+        .gridview th.th-center { text-align: center; }
+        /* Filters: label on top of every control, all labels on one line (same as OSSalesOrders) */
+        .sofilters td { vertical-align: top; white-space: nowrap; }
+        .filterchk { text-align: center; white-space: nowrap; padding: 0 .75em; }
+        .filterchk > div { display: flex; align-items: center; justify-content: center; height: 2.9em; }   /* about the height of the dropdowns beside it */
+        .filterchk input[type="checkbox"] { position: absolute; float: none; margin: 0; }
+        .filterchk input[type="checkbox"] + label { padding: 0; font-size: 0; }
+    </style>
 </head>
 <body>
     <form id="form1" runat="server">
@@ -29,9 +42,9 @@
 					            <li><asp:LinkButton ID="ibtnStckCtl" runat="server" CssClass="buttonM" ToolTip="Inter Store Transfers, Stock adjustments, Stock Takes, Reporting" OnClick="ibtnStckCtl_Click" >Stock Control</asp:LinkButton></li>
                                 <li>______________</li>
 	       
+					            <li><asp:LinkButton ID="ibtnJobTrack" runat="server" CssClass="buttonM" OnClick="ibtnJobTrack_Click" ToolTip="List of job cards with their sales order, customer and process."> Job Cards</asp:LinkButton></li>
 					            <li><asp:LinkButton ID="ibtnFCasts" runat="server" CssClass="buttonM" OnClick="ibtnFCasts_Click" ToolTip="Ensure greater stock accuracy with sales forecasting"> Sales Forecasts</asp:LinkButton></li>
 					            <asp:LinkButton ID="ibtnmrp" runat="server" CssClass="buttonM" OnClick="ibtnmrp_Click" ToolTip="What will run short, week by week, for finished goods and raw materials" Visible="false"></asp:LinkButton>
-					            <li><asp:LinkButton ID="ibtnJobTrack" runat="server" CssClass="buttonM" OnClick="ibtnJobTrack_Click" ToolTip="Track all Job cards, simply drag and drop their change in status"> Job Card Tracking</asp:LinkButton></li>
                                 <li>______________</li>
 					            <li><asp:LinkButton ID="ibtmWorksOrders" runat="server" CssClass="buttonM" OnClick="ibtmWorksOrders_Click" ToolTip="Create and view works orders for manufacturing or production" > Works Orders</asp:LinkButton></li>		
 					            <li><asp:LinkButton ID="ibtmWOrdMgment" runat="server" CssClass="buttonM" OnClick="ibtmWOrdMgment_Click" ToolTip="Allocate raw materials to works orders and update stock levels on order completion." > Works Order Fulfillment</asp:LinkButton></li>		
@@ -58,7 +71,7 @@
                                 </div>
                                 </div>
                           <div class="row 150%">
-                              <div class="col-12-narrow col-12-wide">
+                              <div class="col-12 col-12-wide">
                                   <asp:UpdateProgress ID="UpdateProgress1" runat="server" AssociatedUpdatePanelID="UpdatePanel1">
                                     <ProgressTemplate>
                                         <div style="position: fixed; text-align: center; height: 100%; width: 100%; top: 0; right: 0; left: 0; z-index: 9999999; background-color: #000000; opacity: 0.5;">
@@ -68,11 +81,11 @@
                                 </asp:UpdateProgress>
                                   <div style="display: none"><asp:Label ID="lblDir" runat="server" Text=""></asp:Label></div>
                                   <asp:Panel ID="Panel1" runat="server" DefaultButton="lbtnfind" Style="font-size: 1em; width: 100%">
-                                  <table style="width: 100%">
+                                  <table style="width: 100%" class="sofilters">
                                       <tr>
-                                          <td>Find (Supplier / PO Num) &nbsp;<asp:TextBox ID="txtfind" runat="server"></asp:TextBox><asp:LinkButton ID="lbtnfind" runat="server" CssClass="fa fa-search buttonC" OnClick="lbtnfind_Click"></asp:LinkButton></td>
-                                          <td>Filter By Status &nbsp;<asp:DropDownList ID="DDPOStatus" runat="server" AutoPostBack="true" OnSelectedIndexChanged="DDPOStatus_SelectedIndexChanged" Width="100px"></asp:DropDownList></td>
-                                          <td style="text-align:right"><asp:CheckBox ID="chkCompl" runat="server" Text="Show Completed" AutoPostBack="true" OnCheckedChanged="chkCompl_CheckedChanged" /></td>
+                                          <td style="width:100%">Find (Supplier / PO Num)<br /><asp:TextBox ID="txtfind" runat="server"></asp:TextBox><asp:LinkButton ID="lbtnfind" runat="server" CssClass="fa fa-search buttonC" OnClick="lbtnfind_Click"></asp:LinkButton></td>
+                                          <td>Filter By Status<br /><asp:DropDownList ID="DDPOStatus" runat="server" AutoPostBack="true" OnSelectedIndexChanged="DDPOStatus_SelectedIndexChanged" Width="100px"></asp:DropDownList></td>
+                                          <td style="text-align:right"><div class="filterchk" style="float:right; padding-right:0">Show Completed<div><asp:CheckBox ID="chkCompl" runat="server" Text=" " AutoPostBack="true" OnCheckedChanged="chkCompl_CheckedChanged" /></div></div></td>
                                       </tr>
                                   </table>
                                   </asp:Panel>
@@ -98,16 +111,16 @@
                                             <asp:BoundField HeaderText="Reference" DataField="Reference" ReadOnly="True" SortExpression="Reference" />
                                             <asp:BoundField HeaderText="Inv #" DataField="SupplierInvNum" ReadOnly="True" SortExpression="SupplierInvNum" />
                                             <asp:BoundField HeaderText="Due_Date" DataField="DueDelDate" ReadOnly="True" DataFormatString="{0:dd MMM yyyy}" ItemStyle-Width="8em" SortExpression="DueDelDate" />
-                                            <asp:BoundField HeaderText="Total" DataField="Total" ReadOnly="True" DataFormatString="{0:N2}" ItemStyle-HorizontalAlign="Right" HeaderStyle-HorizontalAlign="Right" ItemStyle-Width="10em" />
-                                            <asp:BoundField HeaderText="Status" DataField="Status" ReadOnly="True" HeaderStyle-HorizontalAlign="Center" ItemStyle-HorizontalAlign="Center" ItemStyle-Width="8em" SortExpression="Status" />
-                                            <asp:TemplateField HeaderText="Started" ItemStyle-HorizontalAlign="Center" ItemStyle-Width="5em" SortExpression="Started">
+                                            <asp:BoundField HeaderText="Total" DataField="Total" ReadOnly="True" DataFormatString="{0:N2}" ItemStyle-HorizontalAlign="Right" HeaderStyle-HorizontalAlign="Right" HeaderStyle-CssClass="th-right" ItemStyle-Width="10em" />
+                                            <asp:BoundField HeaderText="Status" DataField="Status" ReadOnly="True" HeaderStyle-HorizontalAlign="Center" HeaderStyle-CssClass="th-center" ItemStyle-HorizontalAlign="Center" ItemStyle-Width="8em" SortExpression="Status" />
+                                            <asp:TemplateField HeaderText="Started" ItemStyle-HorizontalAlign="Center" ItemStyle-Width="5em" SortExpression="Started" HeaderStyle-CssClass="th-center">
                                                 <ItemTemplate>
-                                                    <asp:CheckBox ID="chkstarted" runat="server" Checked='<%# Eval("Started")%>' Enabled="false" Text=" " />
+                                                    <asp:CheckBox ID="chkstarted" runat="server" Checked='<%# Eval("Started")%>' Enabled="false" Text=" " CssClass="gridchk" />
                                                 </ItemTemplate>
                                             </asp:TemplateField>
-                                            <asp:TemplateField HeaderText="Complete" ItemStyle-HorizontalAlign="Center" ItemStyle-Width="5em">
+                                            <asp:TemplateField HeaderText="Complete" ItemStyle-HorizontalAlign="Center" ItemStyle-Width="5em" HeaderStyle-CssClass="th-center">
                                                 <ItemTemplate>
-                                                    <asp:CheckBox ID="chkComplete" runat="server" Checked='<%# Eval("Complete") %>' Enabled="false" Text=" " />
+                                                    <asp:CheckBox ID="chkComplete" runat="server" Checked='<%# Eval("Complete") %>' Enabled="false" Text=" " CssClass="gridchk" />
                                                 </ItemTemplate>
                                             </asp:TemplateField>
                                             <asp:TemplateField ItemStyle-HorizontalAlign="Right" ItemStyle-Width="2em">

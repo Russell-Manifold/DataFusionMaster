@@ -311,7 +311,15 @@ namespace SBMS
             long co = CurrentUser.CoID;
             using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
             {
-                if (qty > StoreQty(_db, itemId, fromId, lot)) return "Insufficient stock available for this item.";
+                // Count what this slip already moves of the item (that lot, or any lot when none is picked) -
+                // each line used to be checked alone, so adding the item twice could drive the store negative.
+                decimal onSlip = _db.ItemTransferLines
+                    .Where(l => l.CompanyID == co && l.TrfID == TrfThisID && l.ItemSelectionId == itemId && (lot == null || l.LotNumber == lot))
+                    .Sum(l => l.TrfOutQty) ?? 0m;
+                if (qty + onSlip > StoreQty(_db, itemId, fromId, lot))
+                    return onSlip > 0
+                        ? "Insufficient stock available for this item (this transfer already has " + ApiUrlCall.NumberToDecimal(onSlip.ToString(), CurrentUser.CompanyDecPlaces) + " of it)."
+                        : "Insufficient stock available for this item.";
 
                 // Code and description from the item record, not from splitting the dropdown text
                 // on "-": codes like SG7011-81 would print as code SG7011, description 81.
@@ -355,13 +363,31 @@ namespace SBMS
 
         protected void ddlFromWarehouse_SelectedIndexChanged(object sender, EventArgs e)
         {
+            // Lines were checked against the current From store; switching store would send them out of a
+            // store nobody checked. Keep From while the slip has lines.
+            using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
+            {
+                if (_db.ItemTransferLines.Any(x => x.CompanyID == CurrentUser.CoID && x.TrfID == TrfThisID && x.ItemSelectionId != null))
+                {
+                    string saved = _db.ItemTransferHeaders.Where(x => x.CompanyID == CurrentUser.CoID && x.TrfID == TrfThisID)
+                                                          .Select(x => x.TrfFromID).FirstOrDefault()?.ToString();
+                    if (saved != null && ddlFromWarehouse.Items.FindByValue(saved) != null) ddlFromWarehouse.SelectedValue = saved;
+                    else ddlFromWarehouse.SelectedIndex = 0;
+                    AlertHelper.ShowSweetAlert(this, "This transfer already has lines from the current From warehouse. Delete them first to change it.", "error");
+                    return;
+                }
+            }
+
             if (ddlFromWarehouse.SelectedIndex <= 0)
             {
                 using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
                 {
                     var header = _db.ItemTransferHeaders.FirstOrDefault(x => x.CompanyID == CurrentUser.CoID && x.TrfID == TrfThisID);
-                    header.TrfFromID = null;
-                    _db.SaveChanges();
+                    if (header != null)
+                    {
+                        header.TrfFromID = null;
+                        _db.SaveChanges();
+                    }
                 }
             }
             else
@@ -456,9 +482,9 @@ namespace SBMS
                     }
                     foreach (var ln in lines)
                     {
-                        if (ln.TrfOutQty == null || ln.TrfOutQty < 1)
+                        if (ln.TrfOutQty == null || ln.TrfOutQty <= 0)
                         {
-                            AlertHelper.ShowSweetAlert(this, "A line has a quantity below 1. Delete it and add it again.", "error");
+                            AlertHelper.ShowSweetAlert(this, "A line has no quantity. Delete it and add it again.", "error");
                             return;
                         }
                     }
