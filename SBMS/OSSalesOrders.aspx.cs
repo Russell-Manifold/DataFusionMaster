@@ -165,6 +165,7 @@ namespace SBMS
                 if (dl.LinkedJCStatus != null) dl.LinkedStatus = dl.LinkedJCStatus;
                 if (dl.LinkedPSStatus != null) dl.LinkedStatus = dl.LinkedPSStatus;
             }
+            sageSends = SageSend.ListMarks(CurrentUser.CoID);
             GridPOs.DataSource = sortedData;
             GridPOs.DataBind();
             lblpoqty.Text = " (" + GridPOs.Rows.Count + ")";
@@ -203,6 +204,9 @@ namespace SBMS
         //    Response.Redirect("~/Receiving.aspx?docid=" + id.ToString() + "&updt=" + updt);
         //}
 
+        // Orders whose latest send to Sage is still running or did not go through (Classes/SageSend.cs).
+        private Dictionary<long, SageSend.Row> sageSends = new Dictionary<long, SageSend.Row>();
+
         protected void GridPOs_RowDataBound(object sender, GridViewRowEventArgs e)
         {
             UserDetails userDetails = CurrentUser;
@@ -228,6 +232,16 @@ namespace SBMS
                 {
                     e.Row.Cells[7].BackColor = System.Drawing.Color.Orange;
                     e.Row.Cells[7].ForeColor = System.Drawing.Color.White;
+                }
+                if (e.Row.RowType == DataControlRowType.DataRow
+                    && sageSends.TryGetValue(Convert.ToInt64(DataBinder.Eval(e.Row.DataItem, "DocID")), out SageSend.Row send))
+                {
+                    bool sending = send.IsRunning();
+                    e.Row.Cells[12].Text = sending ? "Sending to Sage" : "Sage send failed";
+                    e.Row.Cells[12].BackColor = sending ? System.Drawing.ColorTranslator.FromHtml("#1565c0") : System.Drawing.ColorTranslator.FromHtml("#c62828");
+                    e.Row.Cells[12].ForeColor = System.Drawing.Color.White;
+                    e.Row.Cells[12].Font.Bold = true;
+                    e.Row.Cells[12].ToolTip = sending ? "" : (send.Message ?? "The server restarted before Sage answered.");
                 }
                 if (chkMissing.Checked && e.Row.RowType == DataControlRowType.DataRow)
                 {

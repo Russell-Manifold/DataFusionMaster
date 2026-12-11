@@ -3,6 +3,7 @@ using SBMS.Models;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Web;
 using System.Web.UI.WebControls;
 
 namespace SBMS
@@ -26,7 +27,96 @@ namespace SBMS
             if (!IsPostBack)
             {
                 pnlAdmin.Visible = CurrentUser.isSuperUser;
+                ViewState["From"] = Request.UrlReferrer?.AbsolutePath ?? "";  // postbacks only ever see Helper.aspx
+                lbtnLogTicket.Visible = SupportTickets.Enabled;
+                SupportTickets.RetryUnsentSoon();
+                if (SupportTickets.Enabled) BindTickets();
             }
+        }
+
+        // ── Log a ticket ───────────────────────────────────────────────────
+
+        protected void lbtnLogTicket_Click(object sender, EventArgs e)
+        {
+            pnlEmpty.Visible = pnlAnswer.Visible = pnlTicketDone.Visible = false;
+            pnlTicket.Visible = true;
+            if (txtTicketSubject.Text.Trim() == "")
+            {
+                string q = (txtQuestion.Text ?? "").Trim();
+                txtTicketSubject.Text = q.Length > 140 ? q.Substring(0, 140) : q;
+            }
+            if (txtTicketEmail.Text.Trim() == "") txtTicketEmail.Text = CurrentUser.UserEmail ?? "";
+        }
+
+        protected void lbtnBackToHelp_Click(object sender, EventArgs e)
+        {
+            pnlTicket.Visible = pnlTicketDone.Visible = pnlAnswer.Visible = false;
+            pnlEmpty.Visible = true;
+        }
+
+        protected async void lbtnSendTicket_Click(object sender, EventArgs e)
+        {
+            if (!SupportTickets.Enabled) return;   // switched off: never trust the hidden button
+            string type = ddlTicketType.SelectedValue;
+            string subject = (txtTicketSubject.Text ?? "").Trim();
+            string body = (txtTicketBody.Text ?? "").Trim();
+            string email = (txtTicketEmail.Text ?? "").Trim();
+
+            if (!SupportTickets.Priority.ContainsKey(type) || subject.Length == 0 || subject.Length > 140
+                || body.Length == 0 || body.Length > 20000 || !IsEmail(email))
+            {
+                AlertHelper.ShowSweetAlert(this, "Please fill in a subject (up to 140 characters), what happened, and a valid reply-to email.", "warning");
+                return;
+            }
+
+            string ticketNo;
+            try
+            {
+                ticketNo = await SupportTickets.SaveAndSendAsync(CurrentUser, type, subject, body, email,
+                                                                 ViewState["From"] as string, Request.Url.Host);
+            }
+            catch (Exception ex)
+            {
+                // Only reached when the ticket couldn't even be saved here.
+                try { new ApiUrlCall().LogErrorToFile($"CoID:{CurrentUser?.CoID} Helper lbtnSendTicket_Click – {ex}"); } catch { }
+                AlertHelper.ShowSweetAlert(this, "Ticket not sent. Please try again, or email support@syncflo.co.za.", "error");
+                return;
+            }
+
+            string enc = HttpUtility.HtmlEncode(email);
+            pnlTicket.Visible = false;
+            pnlTicketDone.Visible = true;
+            lblTicketDone.Text = ticketNo != null
+                ? "Ticket " + HttpUtility.HtmlEncode(ticketNo) + " logged. Replies will come to " + enc + "."
+                : "Ticket saved. Support couldn't be reached just now, so it will be sent automatically. Replies will come to " + enc + ".";
+            txtTicketSubject.Text = txtTicketBody.Text = "";
+            BindTickets();
+        }
+
+        private void BindTickets()
+        {
+            try
+            {
+                var rows = SupportTickets.ForCompany(CurrentUser.CoID);
+                rptTickets.DataSource = rows;
+                rptTickets.DataBind();
+                pnlTickets.Visible = rows.Count > 0;
+            }
+            catch (Exception ex)
+            {
+                pnlTickets.Visible = false;  // e.g. table not created yet: Help still works
+                try { new ApiUrlCall().LogErrorToFile($"CoID:{CurrentUser?.CoID} Helper BindTickets – {ex}"); } catch { }
+            }
+        }
+
+        protected string TicketStatus(object nestTicket, object createdAt) =>
+            nestTicket is string no && no != "" ? no
+            : (DateTime)createdAt < DateTime.Now.AddDays(-SupportTickets.GiveUpDays) ? "Not sent - please email support" : "Waiting to send";
+
+        private static bool IsEmail(string email)
+        {
+            try { return email.Length <= 140 && new System.Net.Mail.MailAddress(email).Address == email; }
+            catch { return false; }
         }
 
         protected async void lbtnAsk_Click(object sender, EventArgs e)
@@ -42,6 +132,7 @@ namespace SBMS
 
                 pnlEmpty.Visible = false;
                 pnlAnswer.Visible = false;
+                pnlTicket.Visible = pnlTicketDone.Visible = false;
 
                 // ── Tier 1: Check cache ──────────────────────────────────────
                 string currentModule = GetModuleFromReferrer();

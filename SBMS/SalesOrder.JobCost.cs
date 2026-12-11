@@ -315,7 +315,7 @@ namespace SBMS
                     // back FromDocument on an order converted from a quote.
                     foreach (string k in ApiUrlCall.SageReadOnlySOFields)
                         soJson.Remove(k);
-                    string res = await SendSalesOrder(soJson.ToString());
+                    string res = await SendSalesOrder(CurrentUser, soJson.ToString());
                     long sageId;
                     if (!long.TryParse((res ?? "").Split('|')[0], out sageId))
                     {

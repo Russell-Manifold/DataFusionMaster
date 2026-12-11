@@ -145,14 +145,14 @@ namespace SBMS.Classes
         //public SBMSEntities(string connectionString) : base(connectionString) { }
 
         //  for demo version data
-      Public static string dbName = $"MyDataFusionDemo2";
+      public static string dbName = $"MyDataFusionDemo2";
        // LIVE data
       /// <summary>
-      public static string dbName = $"MyDataFusion";
+      //public static string dbName = $"MyDataFusion";
       /// </summary>
 
-        public static string constr = $"Data Source=100.106.25.66;Initial Catalog={dbName};Persist Security Info=True;User ID=sa;Password=M@nif0LD";
-        //public static string constr = $"Data Source=SYNCFLO-DESKTOP\\SYNCFLOSQL;Initial Catalog={dbName};Persist Security Info=True;User ID=sa;Password=M@nif0LD";
+        //public static string constr = $"Data Source=100.106.25.66;Initial Catalog={dbName};Persist Security Info=True;User ID=sa;Password=M@nif0LD";
+        public static string constr = $"Data Source=SYNCFLO-DESKTOP\\SYNCFLOSQL;Initial Catalog={dbName};Persist Security Info=True;User ID=sa;Password=M@nif0LD";
         //public static string constr = $"Data Source=RUSSELL-DELL\\DELLSQL;Initial Catalog={dbName};Persist Security Info=True;User ID=sa;Password=M@nif0LD";
         public static string constrP = $"Data Source=RHYOLITEHEXAGON\\MANIFOLDSQL;Initial Catalog={dbName};Persist Security Info=True;User ID=sa;Password=M@nif0LD";
               
@@ -2570,6 +2570,10 @@ namespace SBMS.Classes
             DataSet ds = new DataSet();
             DateTime LastCallDt = DateTime.Now;
             JObject parsedJSON = null;
+            // finally: an error escaping below left the flag set, and every company's SO sync was
+            // skipped until the app restarted. The flag stays server-wide: SOrdDT is a shared static.
+            try
+            {
             using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
             {
                 var LastItmCall = _db.LastCallLogs.Where(x => x.CompanyID == Userdetails.CoID).FirstOrDefault();
@@ -2615,6 +2619,19 @@ namespace SBMS.Classes
                         { 
                             ["error"] = "Err 1643 - " + ex.Message
                         };
+                    }
+
+                    // A refused or failed page (401/403, 429, timeout, 5xx) counted as a good call:
+                    // LastSODate moved on and orders changed in the gap were never pulled (CoID 675874,
+                    // 2026-12-02). Same guard as LoadItems. Emptied so callers get what they always got.
+                    if (parsedJSON["error"] != null)
+                    {
+                        var err = parsedJSON["error"];
+                        LogErrorToFile($"CoID:{Userdetails.CoID} LoadSalesOrders stopped at skip {skipQty} of {TotQty}: Sage returned "
+                            + (err is JObject ? $"{err["statusCode"]} {err["reason"]}" : err.ToString()) + " - LastSODate not updated");
+                        parsedJSON.RemoveAll();
+                        UpdateDate = false;
+                        break;
                     }
 
                     if (parsedJSON.Count > 0)
@@ -2829,7 +2846,11 @@ namespace SBMS.Classes
                     }
                 }
             }
-            _SOisSyncRunning = false;
+            }
+            finally
+            {
+                _SOisSyncRunning = false;
+            }
             return parsedJSON;
         }
 
@@ -3037,6 +3058,9 @@ namespace SBMS.Classes
                             {
                                 if (r.Count == 0 && dh.MissingInSage == null) { dh.MissingInSage = DateTime.Now; marked++; }
                                 else if (r.Count > 0 && dh.MissingInSage != null) { dh.MissingInSage = null; restored++; }
+                                // Saved per order: one save at the end failed when a user deleted or reloaded an
+                                // order during the run, and the whole run was lost (853440, 2026-12-07).
+                                _db.SaveChanges();
                             }
                         }
                         // ~50 calls/min: leaves room for users' own Sage calls under the 100/min company cap.

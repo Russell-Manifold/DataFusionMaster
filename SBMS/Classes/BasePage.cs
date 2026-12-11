@@ -50,6 +50,15 @@ namespace SBMS.Classes
             base.OnLoad(e);
         }
 
+        // Pop-ups for sends to Sage that ended (Classes/SageSend.cs). Not on a redirect or a page without
+        // a form: either would swallow them.
+        protected override void OnPreRenderComplete(EventArgs e)
+        {
+            base.OnPreRenderComplete(e);
+            if (CurrentUser != null && !_slimBlocked && Form != null && !Response.IsRequestBeingRedirected)
+                SageSend.RegisterPopups(this, CurrentUser);
+        }
+
         protected override void Render(HtmlTextWriter writer)
         {
             if (_slimBlocked) return;

@@ -1,0 +1,70 @@
+17:17:12 - UNHANDLED on /PickingSlip.aspx?docid=AA790976-F195-479C-97C5-3384BA4C8EB0 [CoID:11961 russell@manifoldsa.co.za] ip:::1 - System.Web.HttpUnhandledException (0x80004005): Exception of type 'System.Web.HttpUnhandledException' was thrown. ---> System.FormatException: Input string was not in a correct format.
+   at System.Number.StringToNumber(String str, NumberStyles options, NumberBuffer& number, NumberFormatInfo info, Boolean parseDecimal)
+   at System.Number.ParseInt64(String value, NumberStyles options, NumberFormatInfo numfmt)
+   at System.Convert.ToInt64(String value)
+   at SBMS.PickingSlip.ApplyLotColumnVisibility() in F:\Manifold\SBMS_v2\SBMS\PickingSlip.aspx.cs:line 825
+   at SBMS.PickingSlip.BindGrid() in F:\Manifold\SBMS_v2\SBMS\PickingSlip.aspx.cs:line 166
+   at SBMS.PickingSlip.Page_Load(Object sender, EventArgs e) in F:\Manifold\SBMS_v2\SBMS\PickingSlip.aspx.cs:line 65
+   at System.Web.UI.Control.OnLoad(EventArgs e)
+   at SBMS.Classes.BasePage.OnLoad(EventArgs e) in F:\Manifold\SBMS_v2\SBMS\Classes\BasePage.cs:line 50
+   at System.Web.UI.Control.<LoadRecursiveAsync>d__246.MoveNext()
+--- End of stack trace from previous location where exception was thrown ---
+   at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+   at System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task)
+   at System.Web.Util.WithinCancellableCallbackTaskAwaitable.WithinCancellableCallbackTaskAwaiter.GetResult()
+   at System.Web.UI.Page.<ProcessRequestMainAsync>d__523.MoveNext()
+   at System.Web.UI.Page.HandleError(Exception e)
+   at System.Web.UI.Page.<ProcessRequestMainAsync>d__523.MoveNext()
+--- End of stack trace from previous location where exception was thrown ---
+   at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+   at System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task)
+   at System.Web.Util.WithinCancellableCallbackTaskAwaitable.WithinCancellableCallbackTaskAwaiter.GetResult()
+   at System.Web.UI.Page.<ProcessRequestAsync>d__515.MoveNext()
+--- End of stack trace from previous location where exception was thrown ---
+   at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+   at System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task)
+   at System.Web.UI.Page.<ProcessRequestAsync>d__554.MoveNext()
+--- End of stack trace from previous location where exception was thrown ---
+   at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+   at System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task)
+   at System.Web.TaskAsyncHelper.EndTask(IAsyncResult ar)
+   at ASP.pickingslip_aspx.EndProcessRequest(IAsyncResult ar) in c:\Users\Syncflo-desktop\AppData\Local\Temp\Temporary ASP.NET Files\vs\6ae96652\66722e22\App_Web_m514imc4.5.cs:line 0
+   at System.Web.HttpApplication.CallHandlerExecutionStep.System.Web.HttpApplication.IExecutionStep.Execute()
+   at System.Web.HttpApplication.ExecuteStepImpl(IExecutionStep step)
+   at System.Web.HttpApplication.ExecuteStep(IExecutionStep step, Boolean& completedSynchronously)
+19:00:40 - UNHANDLED in async postback on /SalesOrder.aspx?docid=41D0089B-55ED-41B0-A9E5-A37CC7993C49 [CoID:11961 russell@manifoldsa.co.za] ip:::1 - System.FormatException: Input string was not in a correct format.
+   at System.Number.StringToNumber(String str, NumberStyles options, NumberBuffer& number, NumberFormatInfo info, Boolean parseDecimal)
+   at System.Number.ParseInt64(String value, NumberStyles options, NumberFormatInfo numfmt)
+   at System.Convert.ToInt64(String value)
+   at SBMS.SalesOrder.<SendToSage>d__16.MoveNext() in F:\Manifold\SBMS_v2\SBMS\SalesOrder.aspx.cs:line 1233
+--- End of stack trace from previous location where exception was thrown ---
+   at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+   at System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task)
+   at System.Runtime.CompilerServices.TaskAwaiter`1.GetResult()
+   at SBMS.SalesOrder.<lbtnPost_Click>d__15.MoveNext() in F:\Manifold\SBMS_v2\SBMS\SalesOrder.aspx.cs:line 1186
+--- End of stack trace from previous location where exception was thrown ---
+   at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+   at System.Web.Util.SynchronizationHelper.SafeWrapCallback(Action action)
+--- End of stack trace from previous location where exception was thrown ---
+   at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+   at System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task)
+   at System.Web.Util.WithinCancellableCallbackTaskAwaitable.WithinCancellableCallbackTaskAwaiter.GetResult()
+   at System.Web.UI.Page.<ProcessRequestMainAsync>d__523.MoveNext()
+19:00:59 - UNHANDLED in async postback on /SalesOrder.aspx?docid=41D0089B-55ED-41B0-A9E5-A37CC7993C49 [CoID:11961 russell@manifoldsa.co.za] ip:::1 - System.FormatException: Input string was not in a correct format.
+   at System.Number.StringToNumber(String str, NumberStyles options, NumberBuffer& number, NumberFormatInfo info, Boolean parseDecimal)
+   at System.Number.ParseInt64(String value, NumberStyles options, NumberFormatInfo numfmt)
+   at System.Convert.ToInt64(String value)
+   at SBMS.SalesOrder.<SendToSage>d__16.MoveNext() in F:\Manifold\SBMS_v2\SBMS\SalesOrder.aspx.cs:line 1233
+--- End of stack trace from previous location where exception was thrown ---
+   at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+   at System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task)
+   at System.Runtime.CompilerServices.TaskAwaiter`1.GetResult()
+   at SBMS.SalesOrder.<lbtnPost_Click>d__15.MoveNext() in F:\Manifold\SBMS_v2\SBMS\SalesOrder.aspx.cs:line 1186
+--- End of stack trace from previous location where exception was thrown ---
+   at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+   at System.Web.Util.SynchronizationHelper.SafeWrapCallback(Action action)
+--- End of stack trace from previous location where exception was thrown ---
+   at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+   at System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task)
+   at System.Web.Util.WithinCancellableCallbackTaskAwaitable.WithinCancellableCallbackTaskAwaiter.GetResult()
+   at System.Web.UI.Page.<ProcessRequestMainAsync>d__523.MoveNext()

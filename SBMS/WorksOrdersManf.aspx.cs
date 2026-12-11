@@ -2929,7 +2929,7 @@ namespace SBMS
                     LinkedWOLineID = woLineIDF,
                     UseQty = 0,
                     ScrapQty = 0,
-                    UnitCost = itm.AverageCost / itm.UOMConvert ?? 0,
+                    UnitCost = (itm.UOMConvert != 0 ? (itm.AverageCost / itm.UOMConvert) : itm.AverageCost) ?? 0,   // a 0 conversion crashed the add (log 2026-12-10)
                     StoreCodeFrom = DDItemAddStore.SelectedItem.Text.ToString(),
                     Physical = itm.Physical        
                     //RejectQty = 0
@@ -3361,6 +3361,10 @@ namespace SBMS
                             _addCostJournalWarning.Length > 0 ? "warning" : "success");
                     }
                     return;
+                }
+                else if (Retstr == "ASKED")
+                {
+                    return;   // 0-quantity lines: the confirm is on screen, nothing posted
                 }
                 else
                 {
@@ -4098,6 +4102,11 @@ namespace SBMS
         protected async Task<string> ExtractAccordionHeaderDetails(object sender)
         {
             bool cont = true;
+            // Component lines left at 0 are listed and confirmed below, then skipped by the draw
+            // (it posts use/scrap > 0 only). Was a hard stop (KingPak, 2026-12-07).
+            bool zeroQtyOK = hfZeroQtyOK.Value == "1";
+            hfZeroQtyOK.Value = "";
+            var zeroQtyLines = new List<string>();
 
             // Only the lines the operator ticked Complete on this run are manufactured.
             // Already-completed (locked) lines and untouched balance lines are skipped,
@@ -4216,6 +4225,25 @@ namespace SBMS
                                     DropDownList DDStore = row.FindControl("DDStore") as DropDownList;
                                     DropDownList DDlotNum = row.FindControl("DDlotNum") as DropDownList;
 
+                                    // Blank = 0. Text that isn't a number still stops here, as it always did:
+                                    // read as 0 it would be skipped and the component never drawn.
+                                    decimal useQty = 0;
+                                    decimal scrapQty = 0;
+                                    string useTxt = (txtUseQty?.Text ?? "").Trim();
+                                    string scrapTxt = (txtScrapQty?.Text ?? "").Trim();
+                                    if ((useTxt.Length > 0 && !decimal.TryParse(useTxt, out useQty))
+                                        || (scrapTxt.Length > 0 && !decimal.TryParse(scrapTxt, out scrapQty)))
+                                    {
+                                        return $"Invalid quantity for {row.Cells[2].Text}";
+                                    }
+
+                                    if (useQty <= 0 && scrapQty <= 0)
+                                    {
+                                        // Ignored line: its store and lot don't matter.
+                                        zeroQtyLines.Add(System.Web.HttpUtility.HtmlDecode(row.Cells[2].Text));
+                                        continue;
+                                    }
+
                                     if (DDStore.SelectedItem != null)
                                     {
                                         if (DDStore.SelectedItem.ToString() == "-?-")
@@ -4224,17 +4252,6 @@ namespace SBMS
                                             string msg = $"Invalid store selected in BOM items for {row.Cells[2].Text.ToString()}";
                                             return msg;
                                         }
-                                    }
-                                    decimal useQty = 0;
-                                    decimal scrapQty = 0;
-                                    try { useQty = Convert.ToDecimal(txtUseQty.Text); } catch { }
-                                    try { scrapQty = Convert.ToDecimal(txtScrapQty.Text); } catch { }
-
-                                    if (useQty == 0 && scrapQty == 0)
-                                    {
-                                        cont = false;
-                                        string msg = $"Invalid quantity for {row.Cells[2].Text.ToString()}";
-                                        return msg;
                                     }
 
                                     // A component with no store is skipped by the draw below - stop here instead,
@@ -4316,6 +4333,19 @@ namespace SBMS
                         }
                     }
                 }
+            }
+
+            if (zeroQtyLines.Count > 0 && !zeroQtyOK)
+            {
+                // Ask first; Yes re-posts the Transfer button with the flag set. Nothing posted yet.
+                string text = System.Web.HttpUtility.JavaScriptStringEncode(
+                    "These lines have a quantity of 0 and will be ignored - nothing is drawn for them: "
+                    + string.Join(", ", zeroQtyLines.Distinct()) + ". Continue?");
+                string pb = Page.ClientScript.GetPostBackEventReference(LbtnUpdateWO, "");
+                ScriptManager.RegisterStartupScript(this, GetType(), "ZeroQtyAsk",
+                    "Swal.fire({title:'Lines with 0 quantity',text:'" + text + "',icon:'warning',showCancelButton:true,confirmButtonText:'Yes',cancelButtonText:'No'})"
+                    + ".then(function(r){if(r.isConfirmed){document.getElementById('" + hfZeroQtyOK.ClientID + "').value='1';disableButtonsDuringProcess();" + pb + ";}});", true);
+                return "ASKED";
             }
 
             if (cont == false) return "OK";

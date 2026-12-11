@@ -83,10 +83,15 @@ namespace SBMS.Classes
         /// <summary>The table as a view sorted on the column the user clicked (ignored if that column is gone).</summary>
         public static DataView Sorted(DataTable dt, string sortCol, bool desc)
         {
-            DataView view = dt.DefaultView;
-            if (sortCol != null && dt.Columns.Contains(sortCol))
-                view.Sort = "[" + sortCol.Replace("]", "\\]") + "]" + (desc ? " DESC" : " ASC");
-            return view;
+            if (sortCol == null || !dt.Columns.Contains(sortCol)) return dt.DefaultView;
+            // Sorted in code: DataView.Sort can't take a column name with ',' or ']' (store codes are column names).
+            int c = dt.Columns.IndexOf(sortCol);
+            Func<DataRow, object> key = r => r.IsNull(c) ? null : r[c];
+            var rows = dt.Rows.Cast<DataRow>();
+            DataTable sorted = dt.Clone();
+            foreach (DataRow r in desc ? rows.OrderByDescending(key, Comparer<object>.Default) : rows.OrderBy(key, Comparer<object>.Default))
+                sorted.ImportRow(r);
+            return sorted.DefaultView;
         }
 
         /// <summary>

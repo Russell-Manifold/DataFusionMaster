@@ -1,0 +1,69 @@
+01:27:48 - Sage GET 504 took 29.1s | https://resellers.accounting.sageone.co.za/api/2.0.0/PurchaseOrder/GET?apikey=***&CompanyID=11961&$skip=0&$filter=((Modified gt datetime'2026-12-11T01:13:18.000' or Created gt datetime'2026-12-11T01:13:18.000'))&includeDetail=true&includeSupplierDetails=false
+01:28:16 - Sage GET 200 took 28.7s | https://resellers.accounting.sageone.co.za/api/2.0.0/Item/GET?apikey=***&CompanyID=11961&$skip=0&$filter=((Modified gt datetime'2026-12-11T01:13:19.000' or Created gt datetime'2026-12-11T01:13:19.000') and Active eq true)&includeAdditionalItemPrices=true&includeAttachments=false
+07:52:56 - UNHANDLED on /JobCard.aspx?jcid=B30F7D32-BFEB-4D0C-BE6B-4A66676C867C [CoID:11961 russell@manifoldsa.co.za] ip:::1 - System.Web.HttpUnhandledException (0x80004005): Exception of type 'System.Web.HttpUnhandledException' was thrown. ---> System.FormatException: Input string was not in a correct format.
+   at System.Number.StringToNumber(String str, NumberStyles options, NumberBuffer& number, NumberFormatInfo info, Boolean parseDecimal)
+   at System.Number.ParseInt64(String value, NumberStyles options, NumberFormatInfo numfmt)
+   at System.Convert.ToInt64(String value)
+   at SBMS.JobCard.BindGrid() in F:\Manifold\SBMS_v2\SBMS\JobCard.aspx.cs:line 136
+   at SBMS.JobCard.Page_Load(Object sender, EventArgs e) in F:\Manifold\SBMS_v2\SBMS\JobCard.aspx.cs:line 79
+   at System.Web.UI.Control.OnLoad(EventArgs e)
+   at SBMS.Classes.BasePage.OnLoad(EventArgs e) in F:\Manifold\SBMS_v2\SBMS\Classes\BasePage.cs:line 50
+   at System.Web.UI.Control.<LoadRecursiveAsync>d__246.MoveNext()
+--- End of stack trace from previous location where exception was thrown ---
+   at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+   at System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task)
+   at System.Web.Util.WithinCancellableCallbackTaskAwaitable.WithinCancellableCallbackTaskAwaiter.GetResult()
+   at System.Web.UI.Page.<ProcessRequestMainAsync>d__523.MoveNext()
+   at System.Web.UI.Page.HandleError(Exception e)
+   at System.Web.UI.Page.<ProcessRequestMainAsync>d__523.MoveNext()
+--- End of stack trace from previous location where exception was thrown ---
+   at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+   at System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task)
+   at System.Web.Util.WithinCancellableCallbackTaskAwaitable.WithinCancellableCallbackTaskAwaiter.GetResult()
+   at System.Web.UI.Page.<ProcessRequestAsync>d__515.MoveNext()
+--- End of stack trace from previous location where exception was thrown ---
+   at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+   at System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task)
+   at System.Web.UI.Page.<ProcessRequestAsync>d__554.MoveNext()
+--- End of stack trace from previous location where exception was thrown ---
+   at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+   at System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task)
+   at System.Web.TaskAsyncHelper.EndTask(IAsyncResult ar)
+   at ASP.jobcard_aspx.EndProcessRequest(IAsyncResult ar) in c:\Users\Syncflo-desktop\AppData\Local\Temp\Temporary ASP.NET Files\vs\6ae96652\66722e22\App_Web_dzrlbv3j.2.cs:line 0
+   at System.Web.HttpApplication.CallHandlerExecutionStep.System.Web.HttpApplication.IExecutionStep.Execute()
+   at System.Web.HttpApplication.ExecuteStepImpl(IExecutionStep step)
+   at System.Web.HttpApplication.ExecuteStep(IExecutionStep step, Boolean& completedSynchronously)
+08:17:46 - UNHANDLED on /PickingSlip.aspx?docid=41D0089B-55ED-41B0-A9E5-A37CC7993C49 [CoID:11961 russell@manifoldsa.co.za] ip:::1 - System.Web.HttpUnhandledException (0x80004005): Exception of type 'System.Web.HttpUnhandledException' was thrown. ---> System.FormatException: Input string was not in a correct format.
+   at System.Number.StringToNumber(String str, NumberStyles options, NumberBuffer& number, NumberFormatInfo info, Boolean parseDecimal)
+   at System.Number.ParseInt64(String value, NumberStyles options, NumberFormatInfo numfmt)
+   at System.Convert.ToInt64(String value)
+   at SBMS.PickingSlip.ApplyLotColumnVisibility() in F:\Manifold\SBMS_v2\SBMS\PickingSlip.aspx.cs:line 825
+   at SBMS.PickingSlip.BindGrid() in F:\Manifold\SBMS_v2\SBMS\PickingSlip.aspx.cs:line 166
+   at SBMS.PickingSlip.Page_Load(Object sender, EventArgs e) in F:\Manifold\SBMS_v2\SBMS\PickingSlip.aspx.cs:line 65
+   at System.Web.UI.Control.OnLoad(EventArgs e)
+   at SBMS.Classes.BasePage.OnLoad(EventArgs e) in F:\Manifold\SBMS_v2\SBMS\Classes\BasePage.cs:line 50
+   at System.Web.UI.Control.<LoadRecursiveAsync>d__246.MoveNext()
+--- End of stack trace from previous location where exception was thrown ---
+   at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+   at System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task)
+   at System.Web.Util.WithinCancellableCallbackTaskAwaitable.WithinCancellableCallbackTaskAwaiter.GetResult()
+   at System.Web.UI.Page.<ProcessRequestMainAsync>d__523.MoveNext()
+   at System.Web.UI.Page.HandleError(Exception e)
+   at System.Web.UI.Page.<ProcessRequestMainAsync>d__523.MoveNext()
+--- End of stack trace from previous location where exception was thrown ---
+   at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+   at System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task)
+   at System.Web.Util.WithinCancellableCallbackTaskAwaitable.WithinCancellableCallbackTaskAwaiter.GetResult()
+   at System.Web.UI.Page.<ProcessRequestAsync>d__515.MoveNext()
+--- End of stack trace from previous location where exception was thrown ---
+   at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+   at System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task)
+   at System.Web.UI.Page.<ProcessRequestAsync>d__554.MoveNext()
+--- End of stack trace from previous location where exception was thrown ---
+   at System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()
+   at System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task)
+   at System.Web.TaskAsyncHelper.EndTask(IAsyncResult ar)
+   at ASP.pickingslip_aspx.EndProcessRequest(IAsyncResult ar) in c:\Users\Syncflo-desktop\AppData\Local\Temp\Temporary ASP.NET Files\vs\6ae96652\66722e22\App_Web_0ln5t0gt.1.cs:line 0
+   at System.Web.HttpApplication.CallHandlerExecutionStep.System.Web.HttpApplication.IExecutionStep.Execute()
+   at System.Web.HttpApplication.ExecuteStepImpl(IExecutionStep step)
+   at System.Web.HttpApplication.ExecuteStep(IExecutionStep step, Boolean& completedSynchronously)

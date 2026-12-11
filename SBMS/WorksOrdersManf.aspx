@@ -178,6 +178,7 @@
                                     ToolTip="Only completed lines can be transferred to stores and Quantity On Hand levels updated.">
                                     &nbsp;Transfer Items To Stores and Update Sage
                                 </asp:LinkButton>
+                            <asp:HiddenField ID="hfZeroQtyOK" runat="server" Value="" />
                         </div>
                      </div>
                         <div class="1u 12u$(medium)">&nbsp;</div>

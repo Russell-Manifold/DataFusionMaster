@@ -23,6 +23,14 @@
             cursor: pointer; white-space: nowrap;
         }
         .help-ask-btn:hover { background: #356a9e; }
+        .help-ticket-btn { background: #fff; color: #4282C1; border: 1.5px solid #4282C1; }
+        .help-ticket-btn:hover { background: #e8f0fe; }
+        .help-ticket-form label { display: block; font-weight: 600; margin: .9em 0 .3em; }
+        .help-ticket-form input, .help-ticket-form select, .help-ticket-form textarea {
+            width: 100%; border: 1.5px solid #ccc; border-radius: .5em; padding: .5em .75em;
+            font-size: .95em; font-family: inherit; box-sizing: border-box;
+        }
+        .help-ticket-form input:focus, .help-ticket-form select:focus, .help-ticket-form textarea:focus { border-color: #4282C1; outline: none; }
         .help-answer-box {
             background: #fff; border-radius: .6em; box-shadow: 0 2px 12px rgba(0,0,0,.08);
             padding: 1.5em; margin-bottom: 1.5em; min-height: 6em; line-height: 1.6;
@@ -123,7 +131,48 @@
                             CssClass="help-ask-btn" style="text-decoration:none;display:flex;align-items:center;">
                             &#128640; Ask
                         </asp:LinkButton>
+                        <asp:LinkButton ID="lbtnLogTicket" runat="server" OnClick="lbtnLogTicket_Click"
+                            CssClass="help-ask-btn help-ticket-btn" style="text-decoration:none;display:flex;align-items:center;">
+                            &#127915; Log a ticket
+                        </asp:LinkButton>
                     </div>
+
+                    <%-- Log a ticket: sent to NestErp Helpdesk with Platform = Data Fusion, which routes it --%>
+                    <asp:Panel ID="pnlTicket" runat="server" CssClass="help-answer-box" Visible="false">
+                        <h4>Log a support ticket</h4>
+                        <div class="help-ticket-form">
+                            <asp:Label runat="server" AssociatedControlID="ddlTicketType" Text="Type" />
+                            <asp:DropDownList ID="ddlTicketType" runat="server">
+                                <asp:ListItem Value="Question" Selected="True">Question</asp:ListItem>
+                                <asp:ListItem Value="Bug">Bug - something is broken</asp:ListItem>
+                                <asp:ListItem Value="Improvement">Improvement - a change or new feature</asp:ListItem>
+                            </asp:DropDownList>
+                            <asp:Label runat="server" AssociatedControlID="txtTicketSubject" Text="Subject" />
+                            <asp:TextBox ID="txtTicketSubject" runat="server" MaxLength="140" ValidateRequestMode="Disabled" />
+                            <asp:Label runat="server" AssociatedControlID="txtTicketBody" Text="What happened" />
+                            <asp:TextBox ID="txtTicketBody" runat="server" TextMode="MultiLine" Rows="8" ValidateRequestMode="Disabled"
+                                placeholder="What were you doing, what did you expect, and what happened instead?" />
+                            <asp:Label runat="server" AssociatedControlID="txtTicketEmail" Text="Reply-to email" />
+                            <asp:TextBox ID="txtTicketEmail" runat="server" TextMode="Email" MaxLength="140" ValidateRequestMode="Disabled" />
+                        </div>
+                        <div class="help-feedback" style="margin-top:1.25em;">
+                            <asp:LinkButton ID="lbtnSendTicket" runat="server" OnClick="lbtnSendTicket_Click"
+                                OnClientClick="if (this.dataset.sent) return false; this.dataset.sent = '1';"
+                                CssClass="help-ask-btn" style="text-decoration:none;display:flex;align-items:center;">Send ticket</asp:LinkButton>
+                            <asp:LinkButton ID="lbtnCancelTicket" runat="server" OnClick="lbtnBackToHelp_Click"
+                                CssClass="help-ask-btn help-ticket-btn" style="text-decoration:none;display:flex;align-items:center;">Cancel</asp:LinkButton>
+                        </div>
+                    </asp:Panel>
+
+                    <asp:Panel ID="pnlTicketDone" runat="server" CssClass="help-answer-box" Visible="false">
+                        <h4><asp:Label ID="lblTicketDone" runat="server" /></h4>
+                        <div class="help-feedback" style="margin-top:1.25em;">
+                            <asp:LinkButton ID="lbtnBackToHelp" runat="server" OnClick="lbtnBackToHelp_Click"
+                                CssClass="help-ask-btn help-ticket-btn" style="text-decoration:none;display:flex;align-items:center;">Back to Help</asp:LinkButton>
+                            <asp:LinkButton ID="lbtnTicketHome" runat="server" OnClick="lbtnHome_Click"
+                                CssClass="help-ask-btn" style="text-decoration:none;display:flex;align-items:center;">Home</asp:LinkButton>
+                        </div>
+                    </asp:Panel>
 
                     <%-- Answer display --%>
                     <asp:Panel ID="pnlAnswer" runat="server" CssClass="help-answer-box" Visible="false">
@@ -152,6 +201,30 @@
                                 <button type="button" class="help-suggestion" onclick="askSuggestion('How do I transfer stock between stores?')">Transfers</button>
                             </div>
                         </div>
+                    </asp:Panel>
+
+                    <%-- This company's tickets (saved here first; status and replies come by email) --%>
+                    <asp:Panel ID="pnlTickets" runat="server" Visible="false" CssClass="help-answer-box">
+                        <h4>Our tickets</h4>
+                        <asp:Repeater ID="rptTickets" runat="server">
+                            <HeaderTemplate>
+                                <table class="help-admin-table">
+                                    <tr><th>Ticket</th><th>Logged</th><th>Type</th><th>Subject</th><th>Logged by</th></tr>
+                            </HeaderTemplate>
+                            <ItemTemplate>
+                                    <tr>
+                                        <td style="white-space:nowrap;"><%#: TicketStatus(Eval("NestTicket"), Eval("CreatedAt")) %></td>
+                                        <td style="white-space:nowrap;"><%#: Eval("CreatedAt", "{0:dd MMM yyyy HH:mm}") %></td>
+                                        <td><%#: Eval("TicketType") %></td>
+                                        <td class="q-col"><%#: Eval("Subject") %></td>
+                                        <td><%#: Eval("LoggedBy") %></td>
+                                    </tr>
+                            </ItemTemplate>
+                            <FooterTemplate>
+                                </table>
+                            </FooterTemplate>
+                        </asp:Repeater>
+                        <div class="help-source">Replies and updates come to the reply-to email on each ticket.</div>
                     </asp:Panel>
 
                     <%-- Admin panel (super users only) --%>

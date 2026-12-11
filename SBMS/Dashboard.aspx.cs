@@ -32,6 +32,7 @@ namespace SBMS
                 Response.Redirect("~/Login.aspx", false); Context.ApplicationInstance.CompleteRequest();
                 return;
             }
+            SupportTickets.RetryUnsentSoon();  // Help-screen tickets Nest didn't take yet; background, max every 5 min
             lblUserName.Text = $":.. { userDets.UserName} ..:";
             string expUrl = Request.QueryString["exp"];
             if (expUrl != null) if (expUrl.ToString() == "true") AlertHelper.ShowSweetAlert(this, "Your subscription has expired, please contact support.", "error", "Subscription Expired");

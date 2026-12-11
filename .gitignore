@@ -7,6 +7,8 @@
 SBMS/Web.config
 SBMS/Web.*.config
 !SBMS/Web.config.example
+# NestErp ticket API key (read through <appSettings file="NestErp.config">) - never commit
+SBMS/NestErp.config
 
 # User-specific files
 *.rsuser

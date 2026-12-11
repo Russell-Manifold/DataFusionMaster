@@ -66,32 +66,18 @@ namespace SBMS
                 string imgPath = $"~/images/CoImages/{imgname}";
                 imgCoImg.ImageUrl = File.Exists(Server.MapPath(imgPath)) ? ResolveUrl(imgPath) : ResolveUrl("~/images/CoImages/0000.png");
 
-                // Load the order
-                await LoadOrder();
+                // Load the order (on the automatic update, the send refreshes the lines from Sage itself)
+                await LoadOrder(!AutoUpdate);
 
                 if (AutoUpdate)
                 {
-                    string autoRes = await PostOrder();
-                    if (autoRes == "OK")
-                    {
-                        lbtnPost.Style.Add("display", "none");
-                        lblErr.Text = "Sales Order updated in Sage.";
-                        lbtnTaxInv.Style.Add("display", "none");
-                        if (CurrentUser.AutoGenTaxInvoice)
-                        {
-                            lbtnTaxInv.Style.Add("display", "inline-block");
-                        }
-                    }
-                    else if ((autoRes ?? "").Contains("job card"))
-                    {
-                        // Job card internal lines: the automatic update was refused or stopped
-                        // part-way. Say why here - this path showed nothing before.
-                        lblErr.Text = autoRes;
-                    }
+                    // Banner, buttons and any refusal are shown by ShowSageSend.
+                    await SendToSage(SageSend.Update);
                 }
                 else
                 {
                     lbtnTaxInv.Style.Add("display", "none");
+                    ShowSageSend(docid);
                 }
             }
             else
@@ -161,7 +147,7 @@ namespace SBMS
         //    }
         //}
 
-        private async Task LoadOrder()
+        private async Task LoadOrder(bool refreshFromSage = true)
         {
             using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
             {
@@ -290,6 +276,11 @@ namespace SBMS
                     {
                         if (CurrentUser.UseModule2 == false || thispo.LinkedJCNum == null) lbtnViewJC.Style.Add("display", "none");
                     }
+                    // Reload deletes the linked slip and its lines (DL Divisions PS0004339, 2026-12-02).
+                    // Set both ways: the text is kept across postbacks, and after a reload the slip is gone.
+                    ConfirmButtonExtender1R.ConfirmText = thispo.LinkedPSNum != null
+                        ? "WARNING - Reloading deletes picking slip " + thispo.LinkedPSNum + " and everything picked on it. You will have to create and pick a new slip. Reload anyway?"
+                        : "Confirm, reload this Sales Order?";
                     if (thispo.LinkedPSNum != null)
                     {
                         lbtnViewPS.Style.Add("display", "inline-block");
@@ -359,7 +350,9 @@ namespace SBMS
                     ApiUrlCall api = new ApiUrlCall();
                     // Awaited: the grid below binds from the DB, so the Sage pull must have
                     // FINISHED first. Un-awaited, this raced LoadLines() and swallowed errors.
-                    string soLoad = await api.LoadSOLines(docid, CurrentUser);
+                    // Not while a send to Sage runs: that send refreshes and rewrites these lines itself.
+                    string soLoad = refreshFromSage && !SageSend.IsRunning(CurrentUser.CoID, docid)
+                        ? await api.LoadSOLines(docid, CurrentUser) : null;
                     if (soLoad == "notfound")
                     {
                         // Sage has no such order for this company any more - mark it now rather than
@@ -1190,12 +1183,12 @@ namespace SBMS
 
         protected async void lbtnPost_Click(object sender, EventArgs e)
         {
-            string RetStr = await PostOrder();
-            if (RetStr == "OK")
+            SageSend.Row sent = await SendToSage(SageSend.Update);
+            if (sent == null || sent.IsRunning()) return;   // the banner says it is still sending
+            if (sent.Ok == true && sent.Job == SageSend.Invoice) return;   // already invoiced: the banner says so
+            if (sent.Ok == true)
             {
-                // Posted (and any back-order SO created) - hide the button so the
-                // same process cannot be triggered twice.
-                lbtnPost.Style.Add("display", "none");
+                // Posted (and any back-order SO created): ShowSageSend has hidden the button.
                 if (CurrentUser.UATMode == false)
                 {
                         if (CurrentUser.AutoGenTaxInvoice)
@@ -1230,15 +1223,129 @@ namespace SBMS
             }
             else
             {
-                AlertHelper.ShowSweetAlert(this, $"Error occurred while posting the Sales Order -  {RetStr}" , "error");
+                AlertHelper.ShowSweetAlert(this, $"Error occurred while posting the Sales Order -  {sent.Message}" , "error");
             }
         }
 
-        protected async Task<string> PostOrder()
+        // Runs Update Sage SO / Create Sage Tax Invoice in the background (Classes/SageSend.cs) and waits
+        // up to 20 s for it, so a slow Sage never hangs this page. Returns the order's latest send.
+        private async Task<SageSend.Row> SendToSage(string job)
         {
-            string retStr = "OK";long RepID = 0;
+            long id = Convert.ToInt64(lblDocID.Text);
+            UserDetails user = CurrentUser;
+            Func<Task<(bool Ok, string Message)>> work;
+            if (job == SageSend.Update)
+            {
+                // Already updated (a refresh of the automatic update, or a click in a second tab): nothing to
+                // send - show how the update ended instead of saving an "already posted" refusal over it.
+                using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
+                    if (!_db.DocHeaders.Any(x => x.CompanyID == user.CoID && x.DocID == id && x.Active))
+                    {
+                        SageSend.Row last = ShowSageSend(id);
+                        if (!IsPostBack || last?.Ok == true) return last;
+                    }
+
+                SalesOrderHeader soh = PageHeader();
+                int noCharge = Convert.ToInt16(DDNCSelect.SelectedValue);
+                bool refreshLines = !IsPostBack;   // as before: the automatic update reloaded the lines from Sage first
+                work = async () =>
+                {
+                    if (refreshLines) await new ApiUrlCall().LoadSOLines(id, user);
+                    var notes = new List<string>();
+                    string res = await PostOrder(user, soh, noCharge, notes);
+                    return res == "OK"
+                        ? (true, string.Join(" ", new[] { "Sales Order updated in Sage." }.Concat(notes)))
+                        : (false, notes.Count > 0 ? string.Join(" ", notes) : res);
+                };
+            }
+            else
+            {
+                // Already invoiced (a click in a second tab): show that instead of saving an "already invoiced" refusal over it.
+                SageSend.Row last = SageSend.Latest(user.CoID, id);
+                if (last?.Job == SageSend.Invoice && last.Ok == true) return ShowSageSend(id);
+                work = async () =>
+                {
+                    string res = await GenerateTaxInvoice(user, id);
+                    return res.StartsWith("OK|") ? (true, "Invoice " + res.Substring(3) + " created") : (false, res);
+                };
+            }
+
+            Guid.TryParse(docguid, out Guid g);
+            Task sending = SageSend.Start(user, id, lblDocNum.Text, g, job, work);
+            if (sending != null) await Task.WhenAny(sending, Task.Delay(20000));
+            return ShowSageSend(id);
+        }
+
+        // The order's latest send to Sage: banner, buttons, and while it runs a check every 10 s that
+        // reloads this page when it ends.
+        private SageSend.Row ShowSageSend(long id)
+        {
+            SageSend.Row s = SageSend.Latest(CurrentUser.CoID, id);
+            if (s == null) return null;
+            bool inv = s.Job == SageSend.Invoice;
+            lblErr.Font.Bold = true;
+            if (s.IsRunning())
+            {
+                lblErr.Text = (inv ? "Still creating the tax invoice in Sage" : "Still sending to Sage") + " - you can leave this page."
+                            + (s.UserGUID == CurrentUser.UserGuiD ? " You'll get a pop-up when it's done." : "");
+                lblErr.Style["color"] = "#1565c0";
+                lbtnPost.Style.Add("display", "none");
+                lbtnTaxInv.Style.Add("display", "none");
+                lbtnUndo.Style.Add("display", "none");
+                SageSend.RegisterPopups(this, CurrentUser, id);
+                return s;
+            }
+
+            bool ok = s.Ok == true;
+            // Posted: PostOrder deactivates the order; re-open activates it again, and a failed back order keeps
+            // it open for the retry. Only a posted order has nothing left to update and is ready to invoice.
+            bool posted;
+            using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
+                posted = !_db.DocHeaders.Any(x => x.CompanyID == CurrentUser.CoID && x.DocID == id && x.Active);
+            lblErr.Text = s.IsStopped()
+                ? "Send stopped - the server restarted before Sage answered. Click " + (inv ? "Create Sage Tax Invoice" : "Update Sage SO") + " again."
+                : ok ? System.Web.HttpUtility.HtmlEncode(s.Message) + " (" + s.FinishedAt.Value.ToString("dd MMM HH:mm") + ")"
+                : "Not sent to Sage: " + System.Web.HttpUtility.HtmlEncode(s.Message);   // a Label renders HTML; Sage's text is shown as text
+            lblErr.Style["color"] = ok ? "#2e7d32" : "#c62828";
+            if (posted) lbtnPost.Style.Add("display", "none");
+            if (ok && inv)
+            {
+                lbtnUndo.Style.Add("display", "none");
+                lbtnTaxInv.Style.Add("display", "none");
+            }
+            // Updated: the tax invoice is next. Invoice did not go through: it can be tried again.
+            // (lblSOStatus carries the order's status as loaded; an invoiced order offers no invoice.)
+            bool invoiceNext = inv ? !ok : ok && posted;
+            if (invoiceNext && CurrentUser.AutoGenTaxInvoice && lblSOStatus.Text != "(Invoiced)")
+                lbtnTaxInv.Style.Add("display", "inline-block");
+            if (!s.Seen && s.UserGUID == CurrentUser.UserGuiD) SageSend.ShownOnPage(this, s);   // shown here: no pop-up
+            return s;
+        }
+
+        // The order header as loaded (read-only) on this screen, for PostOrder.
+        private SalesOrderHeader PageHeader()
+        {
+            SalesOrderHeader SOH = new SalesOrderHeader();
+            SOH.DeliveryDate = Convert.ToDateTime(txtPODate.Text);
+            SOH.CustomerId = Convert.ToInt64(lblCustID.Text);
+            SOH.ID = Convert.ToInt64(lblDocID.Text);
+            SOH.DocumentNumber = lblDocNum.Text.ToString();
+            SOH.Date = Convert.ToDateTime(txtCaptDate.Text);
+            SOH.Message = txtMsg.Text.ToString().Trim();
+            SOH.Reference = txtRef.Text.ToString().Trim() ?? "";
+            long RepID = (lblRepID.Text != null && lblRepID.Text != "") ? Convert.ToInt64(lblRepID.Text) : 0;
+            if (RepID > 0) SOH.SalesRepresentativeId = RepID;
+            return SOH;
+        }
+
+        // Runs in the background (SendToSage): no page, controls or Session here. Messages that used to go
+        // on the page (back order created / failed) are added to notes.
+        internal static async Task<string> PostOrder(UserDetails CurrentUser, SalesOrderHeader SOH, int noCharge, List<string> notes)
+        {
+            string retStr = "OK";
             ApiUrlCall api = new ApiUrlCall();
-            docid = Convert.ToInt64(lblDocID.Text);
+            long docid = SOH.ID;
+            string docNum = SOH.DocumentNumber;
             string jsonBody = "";
             using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
             {
@@ -1259,26 +1366,7 @@ namespace SBMS
 
                 var SOLines = _db.DocLines.Where(x => x.DocID == docid).OrderBy(x=>x.LineID).ToList();
                 List<DocumentLine> documentLines = new List<DocumentLine>();
-                DateTime DueDt = Convert.ToDateTime(txtPODate.Text);
-                DateTime DocDT = Convert.ToDateTime(txtCaptDate.Text);
-                if (lblRepID.Text != null && lblRepID.Text != "")
-                {
-                    RepID = Convert.ToInt64(lblRepID.Text);
-                }
-                else
-                {
-                    RepID = 0;
-                }
                 SageSalesOrder SO = new SageSalesOrder();
-                SalesOrderHeader SOH = new SalesOrderHeader();
-                SOH.DeliveryDate = DueDt;
-                SOH.CustomerId = Convert.ToInt64(lblCustID.Text);
-                SOH.ID = docid;
-                SOH.DocumentNumber = lblDocNum.Text.ToString();
-                SOH.Date = DocDT;
-                SOH.Message = txtMsg.Text.ToString().Trim();
-                SOH.Reference = txtRef.Text.ToString().Trim() ?? "";
-                if (RepID > 0) SOH.SalesRepresentativeId = RepID;
 
                 // Back order: a stock line with nothing picked this cycle is left off the invoice and
                 // kept on back order, rather than blocking the whole post. Only stop if nothing is picked.
@@ -1354,7 +1442,7 @@ namespace SBMS
                         // update below failed and the user clicked Update Sage SO again), skip it
                         // so the irreversible Sage adjustment is never posted a second time.
                         // Keyed on LineID so the same kit item on two lines is handled correctly.
-                        string kitRef = lblDocNum.Text + " Complete - Issued to Sage L" + dl.LineID;
+                        string kitRef = docNum + " Complete - Issued to Sage L" + dl.LineID;
                         bool kitAlreadyDone = _db.ItemTransactions.Any(x => x.CompanyID == CurrentUser.CoID
                             && x.TransactionType == "Jc-Mf" && x.TransactionReference == kitRef);
                         if (!kitAlreadyDone)
@@ -1368,12 +1456,12 @@ namespace SBMS
                         decimal AvCost = (decimal)Itm.AverageCost;
                         iAdj.AverageCost = AvCost;
                         iAdj.Quantity = (decimal)dl.ReceiveQty; // ReceiveQty = PickedQty
-                        iAdj.Reason = "" + lblDocNum.Text + " -  Adj in  for invoicing of " + dl.ItemDescription + " as Flexi-kit.";
+                        iAdj.Reason = "" + docNum + " -  Adj in  for invoicing of " + dl.ItemDescription + " as Flexi-kit.";
                         iAdj.Created = DateTime.Now;
                         jsonBody = JsonConvert.SerializeObject(iAdj, Formatting.Indented);
                         if (CurrentUser.UATMode == false)
                         {
-                            await SendItemAdjustment(jsonBody);
+                            await SendItemAdjustment(CurrentUser, jsonBody);
                         }
 
                         // remove from MDF stock
@@ -1420,7 +1508,7 @@ namespace SBMS
                     if (dl.isBundle == null || !(bool)dl.isBundle)
                     {
                         // Adding docuiment lines based on selection of DDNCSelect - sending no charge lines to Sage.
-                        if (Convert.ToInt16(DDNCSelect.SelectedValue) < 2)
+                        if (noCharge < 2)
                         {
                             DL.LineType = (int)dl.LineType;
                             DL.SelectionId = dl.SelectionId;
@@ -1447,7 +1535,7 @@ namespace SBMS
                             DL.Quantity = origqty;
                             documentLines.Add(DL);
                         }
-                        else if (Convert.ToInt16(DDNCSelect.SelectedValue) == 2)
+                        else if (noCharge == 2)
                         {
                             // if Price > 0
                             if (dl.Exclusive > 0) 
@@ -1490,12 +1578,12 @@ namespace SBMS
                                     iAdj.Date = DateTime.Now;
                                     iAdj.AverageCost = AvCost;
                                     iAdj.Quantity = (decimal)dl.ReceiveQty * -1;
-                                    iAdj.Reason = "" + lblDocNum.Text + " -  Adj OUT for No-Charge Line: Invoicing of " + dl.ItemDescription;
+                                    iAdj.Reason = "" + docNum + " -  Adj OUT for No-Charge Line: Invoicing of " + dl.ItemDescription;
                                     iAdj.Created = DateTime.Now;
                                     jsonBody = JsonConvert.SerializeObject(iAdj, Formatting.Indented);
                                     if (CurrentUser.UATMode == false)
                                     {
-                                        await SendItemAdjustment(jsonBody);
+                                        await SendItemAdjustment(CurrentUser, jsonBody);
                                     }
                                 }
                             }
@@ -1554,7 +1642,7 @@ namespace SBMS
                         if (toJournal > 0.005m)
                         {
                             string jRes = AddCostJournal.Post(CurrentUser, jcCosAcc, jcStockAdjAcc, toJournal, jcRef,
-                                                              "Job card " + jcRef + " materials (" + lblDocNum.Text + ")");
+                                                              "Job card " + jcRef + " materials (" + docNum + ")");
                             if (jRes != AddCostJournal.Ok)
                                 return "The stock for job card " + jcRef + " was adjusted in Sage, but the Cost of Sales journal was refused: " + jRes + ". The Sales Order was NOT updated. Fix the cause and click Update Sage SO again - nothing will be adjusted twice.";
                             JobCardHide.Record(_db, CurrentUser.CoID, docid, jcHide.JCID, "J", null, null, toJournal, jcRef);
@@ -1595,7 +1683,7 @@ namespace SBMS
                     fullSo["Lines"] = JArray.FromObject(documentLines);
                     jsonBody = fullSo.ToString(Formatting.Indented);
 
-                    string SupInv = await SendSalesOrder(jsonBody);
+                    string SupInv = await SendSalesOrder(CurrentUser, jsonBody);
                     string SuppInvNum = "";
                     long SuppDocID = 0;
                     if (long.TryParse(SupInv.Split('|')[0], out long parsedValue))
@@ -1614,22 +1702,22 @@ namespace SBMS
                             Completed = false
                         };
                         string jsonBodyN = JsonConvert.SerializeObject(Dnt, Formatting.Indented);
-                        string DocN = await SendDocHeaderNote(jsonBodyN);
+                        string DocN = await SendDocHeaderNote(CurrentUser, jsonBodyN);
 
                         // Back order: create a NEW Sales Order in Sage for the outstanding balance
                         // (QtyLeft > 0). It syncs back into SBMS on the next Sales Order load and then
                         // follows the normal pick -> invoice workflow. Reference links it to this SO.
                         if (balanceOwing && origSoJson != null && origSoJson.Count > 0)
                         {
-                            JObject boJson = ConvertSOtoBackOrderSO(origSoJson);
-                            string BOResult = await SendBackOrderSO(boJson.ToString());
+                            JObject boJson = ConvertSOtoBackOrderSO(CurrentUser, origSoJson);
+                            string BOResult = await SendBackOrderSO(CurrentUser, boJson.ToString());
                             if (long.TryParse(BOResult.Split('|')[0], out long boDocId))
                             {
                                 // Balance transferred to the new SO - clear it off this order's lines so
                                 // the invoice step can finalise this SO as "Invoiced".
                                 foreach (var bl in SOLines.Where(x => (x.QtyLeft ?? 0) > 0)) bl.QtyLeft = 0;
                                 _db.SaveChanges();   // persist the cleared balance NOW (its own commit) so a later failure + retry sees no outstanding balance and cannot create a 2nd back-order SO
-                                lblErr.Text = "Back order Sales Order " + BOResult.Split('|')[1] + " created for the outstanding balance.";
+                                notes.Add("Back order Sales Order " + BOResult.Split('|')[1] + " created for the outstanding balance.");
                             }
                             else
                             {
@@ -1638,8 +1726,8 @@ namespace SBMS
                                 // Do NOT deactivate the order below, or the idempotency guard (Active==false)
                                 // would block that retry and the balance would be silently lost.
                                 backOrderFailed = true;
-                                lblErr.Text = "Warning: the back order Sales Order could not be created in Sage. " +
-                                              "Click 'Update Sage SO' again to retry the outstanding balance.";
+                                notes.Add("Warning: the back order Sales Order could not be created in Sage. " +
+                                          "Click 'Update Sage SO' again to retry the outstanding balance.");
                             }
                         }
                     }
@@ -1711,7 +1799,7 @@ namespace SBMS
             public bool Completed { get; set; }
         }
 
-        public async Task <string> SendItemAdjustment(string Item)
+        public static async Task <string> SendItemAdjustment(UserDetails CurrentUser, string Item)
         {
             string doctype = "";
             doctype = "ItemAdjustment";
@@ -1720,7 +1808,7 @@ namespace SBMS
             return "";
         }
 
-        public async Task <string> SendSalesOrder(string Doc)
+        public static async Task <string> SendSalesOrder(UserDetails CurrentUser, string Doc)
         {
             string doctype = "";
             doctype = "SalesOrder";
@@ -1735,7 +1823,7 @@ namespace SBMS
             }
         }
 
-        public async Task <string> SendDocHeaderNote(string Doc)
+        public static async Task <string> SendDocHeaderNote(UserDetails CurrentUser, string Doc)
         {
             string doctype = "";
             doctype = "DocumentHeaderNote";
@@ -1756,6 +1844,7 @@ namespace SBMS
                     // Part delivery: re-open reverses ONE picking slip. An order delivered on
                     // several slips cannot be put back that way, so it is refused.
                     long undoDocId = DocH.DocID;
+                    if (SageSend.IsRunning(CurrentUser.CoID, undoDocId)) { AlertHelper.ShowSweetAlert(this, "This order is being sent to Sage. Try again when it has finished.", "warning"); return; }
                     // Job card internal lines: once their stock adjustment / journal is in Sage it
                     // cannot be taken back from here, so the order cannot be re-opened.
                     if (JobCardHide.AnyPosted(_db, CurrentUser.CoID, undoDocId))
@@ -2357,6 +2446,7 @@ namespace SBMS
         protected async void lbtnReload_Click(object sender, EventArgs e)
         {
             long docid = Convert.ToInt64(lblDocID.Text); int psid = 0;
+            if (SageSend.IsRunning(CurrentUser.CoID, docid)) { AlertHelper.ShowSweetAlert(this, "This order is being sent to Sage. Try again when it has finished.", "warning"); return; }
             using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
             {
                 var DocH = _db.DocHeaders.Where(x => x.DocID == docid && x.CompanyID == CurrentUser.CoID).FirstOrDefault();
@@ -2411,6 +2501,7 @@ namespace SBMS
                     }
 
                   var docid = thispo.DocID; 
+                    if (SageSend.IsRunning(CurrentUser.CoID, docid)) { AlertHelper.ShowSweetAlert(this, "This order is being sent to Sage. Try again when it has finished.", "warning"); return; }
                   var dh = _db.DocHeaders.Where(x => x.DocID == docid && x.CompanyID == CurrentUser.CoID).FirstOrDefault();
                     _db.DocHeaders.Remove(dh);
                     var dl = _db.DocLines.Where(x=>x.CompanyID == CurrentUser.CoID && x.DocID == docid).ToList();
@@ -2420,7 +2511,7 @@ namespace SBMS
                 }
             }
         }
-        public async Task<string> SendTaxInvoice(string Doc)
+        public static async Task<string> SendTaxInvoice(UserDetails CurrentUser, string Doc)
         {
             string doctype = "";
             doctype = "TaxInvoice";
@@ -2438,7 +2529,7 @@ namespace SBMS
 
         // Back order: same mechanics as SendTaxInvoice, but the payload is posted as a
         // SalesOrder (SalesOrder/Save) to create the new SO for the outstanding balance.
-        public async Task<string> SendBackOrderSO(string Doc)
+        public static async Task<string> SendBackOrderSO(UserDetails CurrentUser, string Doc)
         {
             string doctype = "";
             doctype = "SalesOrder";
@@ -2458,7 +2549,7 @@ namespace SBMS
         // GetOneSOFull before the original was updated). Mirrors ConvertSOtoTaxInvoice, except
         // the result stays a Sales Order: quantities become the outstanding balance (QtyLeft)
         // and fully-picked lines are dropped.
-        private JObject ConvertSOtoBackOrderSO(JObject soJson)
+        private static JObject ConvertSOtoBackOrderSO(UserDetails CurrentUser, JObject soJson)
         {
             if (soJson == null || soJson.Count == 0) return new JObject();
 
@@ -2533,11 +2624,12 @@ namespace SBMS
 
             return boJson;
         }
-        private async Task GenerateTaxInvoiceAsync()
+        // Runs in the background (SendToSage): no page, controls or Session here.
+        // Returns "OK|<invoice number>", or why the invoice was not created.
+        internal static async Task<string> GenerateTaxInvoice(UserDetails CurrentUser, long docidS)
         {
             try
             {
-                long docidS = Convert.ToInt64(lblDocID.Text);
                 ApiUrlCall ApiC = new ApiUrlCall();
 
                 // Idempotency guard: never generate a second tax invoice for an order that is
@@ -2550,8 +2642,7 @@ namespace SBMS
                     var hdrGuard = _dbGuard.DocHeaders.FirstOrDefault(x => x.CompanyID == CurrentUser.CoID && x.DocID == docidS);
                     if (hdrGuard != null && hdrGuard.Status == "Invoiced")
                     {
-                        AlertHelper.ShowSweetAlert(this, "This Sales Order has already been invoiced.", "warning");
-                        return;
+                        return "This Sales Order has already been invoiced.";
                     }
                 }
 
@@ -2564,12 +2655,12 @@ namespace SBMS
                     // DO NOT REMOVE: this is what sets the SO to "Invoiced" in Sage. GetOneSOFull (step 1)
                     // stamps StatusId = 4 on the fetched copy; this post is the only place that status is
                     // sent to Sage. Without it every invoiced SO stays "Pending" in Sage.
-                    string soResponse = await SendSalesOrder(soJson.ToString());
+                    string soResponse = await SendSalesOrder(CurrentUser, soJson.ToString());
 
                     // 3) Convert to Tax Invoice JSON
-                    JObject taxInvoiceJson = ConvertSOtoTaxInvoice(soJson);
+                    JObject taxInvoiceJson = ConvertSOtoTaxInvoice(CurrentUser, soJson);
                     // 4) Send Tax Invoice
-                    string response = await SendTaxInvoice(taxInvoiceJson.ToString());
+                    string response = await SendTaxInvoice(CurrentUser, taxInvoiceJson.ToString());
 
                     // Success is signalled by the "ID|DocumentNumber" shape (SendTaxInvoice
                     // returns raw error JSON otherwise). Without this check a transient Sage
@@ -2583,21 +2674,11 @@ namespace SBMS
                     if (!invoiceOk)
                     {
                         ApiC.LogErrorToFile($"CoID:{CurrentUser.CoID} SalesOrder GenerateTaxInvoice Sage error DocID:{docidS} - {response}");
-                        AlertHelper.ShowSweetAlert(this,
-                            "The tax invoice was NOT created in Sage. Nothing was changed - please try again. (Sage response: "
-                            + System.Text.RegularExpressions.Regex.Replace(response ?? "no response", "[\r\n]+", " ") + ")",
-                            "error");
-                        return;
+                        return "The tax invoice was NOT created in Sage. Nothing was changed - please try again. (Sage response: "
+                            + System.Text.RegularExpressions.Regex.Replace(response ?? "no response", "[\r\n]+", " ") + ")";
                     }
 
-                    // 6) Show success alert
                     string docNumber = response.Split('|')[1];
-                    lbtnPost.Style.Add("display", "none");
-                    lbtnUndo.Style.Add("display", "none");
-                    lbtnTaxInv.Style.Add("display", "none");
-
-                    lblErr.Text = docNumber + " Successfully generated";
-
                     using (SBMSEntities _db = new SBMSEntities(Config.GetConnectionString()))
                     {
                         var thispo = _db.DocHeaders.Where(x => x.CompanyID == CurrentUser.CoID && x.DocID == docidS).FirstOrDefault();
@@ -2609,22 +2690,17 @@ namespace SBMS
                         _db.SaveChanges();
                      }
 
-                    string message = $"Invoice created: {docNumber}";
-                    AlertHelper.ShowSweetAlert(this, message, "success");
+                    return "OK|" + docNumber;
                 }
-                else
-                {
-                    string message = $"Sales Order not found";
-                    AlertHelper.ShowSweetAlert(this, message, "error");
-                }
+                return "Sales Order not found";
             }
             catch (Exception ex)
             {
-                string message = $"'Error','{ex.Message}";
-                AlertHelper.ShowSweetAlert(this, message, "error");
+                new ApiUrlCall().LogErrorToFile($"CoID:{CurrentUser.CoID} SalesOrder GenerateTaxInvoice DocID:{docidS} - {ex}");
+                return "Error: " + ex.Message;
             }
         }
-        private JObject ConvertSOtoTaxInvoice(JObject soJson)
+        private static JObject ConvertSOtoTaxInvoice(UserDetails CurrentUser, JObject soJson)
         {
             if (soJson == null || soJson.Count == 0) return new JObject();
 
@@ -2716,7 +2792,9 @@ namespace SBMS
         }
         protected async void lbtnTaxInv_Click(object sender, EventArgs e)
         {
-            await GenerateTaxInvoiceAsync();
+            SageSend.Row sent = await SendToSage(SageSend.Invoice);
+            if (sent == null || sent.IsRunning()) return;   // the banner says it is still sending
+            AlertHelper.ShowSweetAlert(this, sent.Ok == true ? sent.Message : (sent.Message ?? "The tax invoice was not created."), sent.Ok == true ? "success" : "error");
         }
     }
 }

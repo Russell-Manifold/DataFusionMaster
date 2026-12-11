@@ -124,8 +124,8 @@
                                         <Columns>
                                             <asp:TemplateField >
                                                     <ItemTemplate >
-                                                        <asp:LinkButton ID="lnkExpand" runat="server" CommandName="Expand" Text="+" CommandArgument='<%# Container.DataItemIndex %>' style="font-size:1.3em; font-weight:600; width:2em; color:limegreen" ToolTip="Expand to View Invoices"></asp:LinkButton>
-                                                         <asp:LinkButton ID="lnkCollapse" runat="server" CommandName="Collapse" Text="-" CommandArgument='<%# Container.DataItemIndex %>' Visible="false" style="font-size:1.3em; font-weight:600; width:2em" ToolTip="Hide Invoices"></asp:LinkButton>
+                                                        <asp:LinkButton ID="lnkExpand" runat="server" CommandName="Expand" Text="+" CommandArgument='<%# Container.DisplayIndex %>' style="font-size:1.3em; font-weight:600; width:2em; color:limegreen" ToolTip="Expand to View Invoices"></asp:LinkButton>
+                                                         <asp:LinkButton ID="lnkCollapse" runat="server" CommandName="Collapse" Text="-" CommandArgument='<%# Container.DisplayIndex %>' Visible="false" style="font-size:1.3em; font-weight:600; width:2em" ToolTip="Hide Invoices"></asp:LinkButton>
                                                          <asp:GridView ID="NestedGridView" runat="server" AutoGenerateColumns="false" >
                                                               <RowStyle CssClass="gridViewRowN" />
                                                              <Columns>

@@ -857,6 +857,7 @@
     <Content Include="lib\toastr\toastr.scss" />
     <Content Include="KeepAlive.ashx" />
     <Content Include="PaymentNotify.ashx" />
+    <Content Include="SageSendStatus.ashx" />
     <EntityDeploy Include="Models\SBMS.edmx">
       <Generator>EntityModelCodeGenerator</Generator>
       <LastGenOutput>SBMS.Designer.cs</LastGenOutput>
@@ -1098,6 +1099,8 @@
       <SubType>ASPXCodeBehind</SubType>
     </Compile>
     <Compile Include="Classes\AddCostJournal.cs" />
+    <Compile Include="Classes\SageSend.cs" />
+    <Compile Include="Classes\SupportTickets.cs" />
     <Compile Include="Classes\BomAddCostAccounts.cs" />
     <Compile Include="Classes\SerialGuard.cs" />
     <Compile Include="Classes\SerialPicking.cs" />
